@@ -407,17 +407,43 @@ RENDER.print = async (c, params) => {
         <div class="segmented" data-seg="duplex"><button class="on" data-val="none">One-sided</button><button data-val="long">Two-sided</button><button data-val="short" title="Flip on short edge">Flip short</button></div></div>
       <div class="field"><label>Color</label>
         <div class="segmented" data-seg="color"><button class="on" data-val="">Auto</button><button data-val="color">Color</button><button data-val="mono">Black &amp; white</button></div></div>
+      <div class="field" id="po-quality-field"><label>Quality</label>
+        <div class="segmented" data-seg="quality"><button data-val="draft">Draft</button><button class="on" data-val="normal">Normal</button><button data-val="high">Best</button></div></div>
+      <div class="muted" id="po-caps-note" style="font-size:12.5px;margin:-4px 0 12px" hidden></div>
       <button class="btn btn-primary btn-lg btn-block" id="print-btn" data-action="print" style="margin-top:6px">${icon('printer')}Print</button>
       <div id="print-status" style="margin-top:12px"></div>`
       : emptyState('printer', 'No print queues', isAdmin() ? 'Add a printer with "create CUPS queue" turned on, or add one from Discover.' : 'There are no printers you can use yet. Ask your administrator.', '', true)}
     </div>
   </div>`;
+  const sel = $('#po-printer');
+  if (sel) { sel.addEventListener('change', () => applyPrintCaps(sel.value)); applyPrintCaps(sel.value); }
   const dz = $('#dz'), input = $('#pf');
   input.addEventListener('change', () => input.files[0] && setPrintFile(input.files[0]));
   dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
   dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
   dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag'); e.dataTransfer.files[0] && setPrintFile(e.dataTransfer.files[0]); });
 };
+// Greys out choices the chosen printer can't do (e.g. two-sided on a printer without duplex).
+async function applyPrintCaps(printer) {
+  let caps;
+  try { caps = await api.get('/api/print/options?printer=' + encodeURIComponent(printer)); } catch { return; }
+  if ($('#po-printer')?.value !== printer) return; // changed again while loading
+  const setSeg = (seg, allowed, why) => {
+    const btns = [...document.querySelectorAll('[data-seg="' + seg + '"] button')];
+    btns.forEach(b => { const ok = allowed(b.dataset.val); b.disabled = !ok; b.title = ok ? (b.dataset.val === 'short' ? 'Flip on short edge' : '') : why; });
+    const on = btns.find(b => b.classList.contains('on'));
+    if (on && on.disabled) { on.classList.remove('on'); (btns.find(b => !b.disabled) || btns[0]).classList.add('on'); }
+  };
+  setSeg('duplex', v => v === 'none' || caps.duplex, "This printer can't print on both sides");
+  setSeg('color', v => v !== 'color' || caps.color, 'This printer only prints in black and white');
+  const q = caps.quality || [];
+  $('#po-quality-field').hidden = !q.length;
+  setSeg('quality', v => q.includes(v), "This printer doesn't offer this quality");
+  const notes = [!caps.duplex && 'one side only', !caps.color && 'black and white only'].filter(Boolean);
+  const note = $('#po-caps-note');
+  note.hidden = !notes.length;
+  note.textContent = notes.length ? 'This printer prints ' + notes.join(', ') + '.' : '';
+}
 function setPrintFile(f) {
   printState.file = f;
   $('#file-slot').innerHTML = `<div class="file-chip"><div class="fi">${icon('file')}</div>
@@ -434,6 +460,7 @@ async function submitPrint(btn) {
   fd.append('pages', $('#po-pages').value.trim());
   fd.append('duplex', $('[data-seg="duplex"] .on').dataset.val);
   fd.append('color', $('[data-seg="color"] .on').dataset.val);
+  if (!$('#po-quality-field').hidden) fd.append('quality', $('[data-seg="quality"] .on').dataset.val);
   if (printState.poll) clearInterval(printState.poll);
   await withBusy(btn, async () => {
     printStatus('<span class="spinner"></span>Sending to printer…', 'info');
@@ -985,7 +1012,7 @@ document.addEventListener('click', e => {
   const goEl = e.target.closest('[data-go]');
   if (goEl) { e.preventDefault(); go(goEl.dataset.go, goEl.dataset.printer ? { printer: goEl.dataset.printer } : null); return; }
   const seg = e.target.closest('.segmented button');
-  if (seg) { e.preventDefault(); $$('button', seg.parentElement).forEach(b => b.classList.toggle('on', b === seg)); }
+  if (seg && !seg.disabled) { e.preventDefault(); $$('button', seg.parentElement).forEach(b => b.classList.toggle('on', b === seg)); }
   const step = e.target.closest('[data-step]');
   if (step) { const i = step.parentElement.querySelector('input'); i.value = Math.min(99, Math.max(1, (parseInt(i.value, 10) || 1) + Number(step.dataset.step))); }
   const a = e.target.closest('[data-action]');

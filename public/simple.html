@@ -178,6 +178,9 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 .choice svg { font-size: 1.4rem; }
 .choice[aria-pressed="true"] { border-color: var(--go); background: var(--go-soft); color: var(--go-dark); }
 .choice:focus-visible { outline: 4px solid #1f4fd1; outline-offset: 3px; }
+.choices.three { grid-template-columns: 1fr 1fr 1fr; }
+.choice:disabled { opacity: .45; cursor: not-allowed; border-style: dashed; background: #f3f1ec; }
+.cant { margin-top: 8px; font-size: 1rem; color: var(--text-2); }
 .pages-input { margin-top: 12px; }
 .pages-input input { width: 100%; height: 64px; padding: 0 18px; border-radius: 16px; border: 3px solid var(--line); font: 700 1.3rem var(--font); color: var(--text); background: #fff; }
 .pages-input input:focus { outline: none; border-color: var(--blue); }
@@ -302,6 +305,7 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
         <button class="choice" type="button" data-val="none">One side</button>
         <button class="choice" type="button" data-val="long">Both sides</button>
       </div>
+      <div class="cant" id="cant-duplex" hidden>This printer can only print on one side of the paper.</div>
     </div>
     <div class="box">
       <div class="box-label" id="color-label">Color</div>
@@ -309,6 +313,16 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
         <button class="choice" type="button" data-val="">Color</button>
         <button class="choice" type="button" data-val="mono">Black &amp; white</button>
       </div>
+      <div class="cant" id="cant-color" hidden>This printer only prints in black and white.</div>
+    </div>
+    <div class="box" id="quality-box">
+      <div class="box-label" id="quality-label">Quality</div>
+      <div class="choices three" role="group" aria-labelledby="quality-label" data-opt="quality">
+        <button class="choice" type="button" data-val="draft">Fast</button>
+        <button class="choice" type="button" data-val="normal">Normal</button>
+        <button class="choice" type="button" data-val="high">Best</button>
+      </div>
+      <div class="cant" id="quality-tip">Fast uses less ink. Best is nicer for photos.</div>
     </div>
     <div class="sticky-go"><button class="big" id="print-btn" type="button">
       <svg viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
@@ -470,7 +484,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&
 const saved = (() => { try { return JSON.parse(localStorage.getItem('pd-simple-opts') || '{}'); } catch { return {}; } })();
 const st = { me: null, info: null, files: [], copies: 1, printer: '', jobIds: [], poll: null, idle: null, objUrls: [], adding: false,
   ctx: 'print', scanner: null, scan: { pages: 0, last: null, result: null, blob: null },
-  opts: { pages: 'all', duplex: saved.duplex === 'long' ? 'long' : 'none', color: saved.color === 'mono' ? 'mono' : '', scan: saved.scan === 'gray' ? 'gray' : 'color' } };
+  opts: { pages: 'all', duplex: saved.duplex === 'long' ? 'long' : 'none', color: saved.color === 'mono' ? 'mono' : '', scan: saved.scan === 'gray' ? 'gray' : 'color',
+    quality: ['draft', 'high'].includes(saved.quality) ? saved.quality : 'normal' },
+  caps: null };
 const MAX_FILES = 20;
 
 function show(id) {
@@ -640,6 +656,7 @@ function chooseFiles(list) {
   renderCopies();
   renderPicks();
   renderOpts();
+  loadCaps();
   show('s-confirm');
 }
 const chooseFile = f => chooseFiles([f]);
@@ -685,17 +702,45 @@ $('minus').addEventListener('click', () => { st.copies = Math.max(1, st.copies -
 $('plus').addEventListener('click', () => { st.copies = Math.min(20, st.copies + 1); renderCopies(); });
 
 // ── Pages / sides / color ─────────────────────────────────────────────────────
+// What the chosen printer can do; choices it can't do are greyed out. The person's own
+// preference is kept, so it comes back on a printer that can do it.
+const CAN = {
+  duplex: v => v === 'none' || !st.caps || st.caps.duplex,
+  color: v => v !== '' || !st.caps || st.caps.color,
+  quality: v => !st.caps || (st.caps.quality || []).includes(v),
+};
+function effOpt(name) {
+  const v = st.opts[name], can = CAN[name];
+  if (!can || can(v)) return v;
+  if (name === 'quality' && can('normal')) return 'normal';
+  const g = document.querySelector('[data-opt="' + name + '"]');
+  const first = [...g.querySelectorAll('.choice')].map(b => b.dataset.val).find(x => can(x));
+  return first ?? v;
+}
 function renderOpts() {
-  document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('.choice').forEach(b =>
-    b.setAttribute('aria-pressed', String(b.dataset.val === st.opts[g.dataset.opt]))));
+  document.querySelectorAll('[data-opt]').forEach(g => g.querySelectorAll('.choice').forEach(b => {
+    const can = CAN[g.dataset.opt];
+    b.disabled = !!can && !can(b.dataset.val);
+    b.setAttribute('aria-pressed', String(b.dataset.val === effOpt(g.dataset.opt)));
+  }));
   $('pages-input').hidden = st.opts.pages !== 'some';
+  $('cant-duplex').hidden = !st.caps || st.caps.duplex;
+  $('cant-color').hidden = !st.caps || st.caps.color;
+  $('quality-box').style.display = st.caps && !(st.caps.quality || []).length ? 'none' : '';
+}
+async function loadCaps() {
+  const name = st.printer;
+  if (!name) { st.caps = null; return renderOpts(); }
+  try { const c = await api('GET', '/api/print/options?printer=' + encodeURIComponent(name)); if (st.printer === name) st.caps = c; }
+  catch { st.caps = null; }
+  renderOpts();
 }
 document.querySelectorAll('[data-opt]').forEach(g => g.addEventListener('click', e => {
-  const b = e.target.closest('.choice'); if (!b) return;
+  const b = e.target.closest('.choice'); if (!b || b.disabled) return;
   st.opts[g.dataset.opt] = b.dataset.val;
   renderOpts();
   if (g.dataset.opt === 'pages' && b.dataset.val === 'some') $('pages').focus();
-  else localStorage.setItem('pd-simple-opts', JSON.stringify({ duplex: st.opts.duplex, color: st.opts.color, scan: st.opts.scan }));
+  else localStorage.setItem('pd-simple-opts', JSON.stringify({ duplex: st.opts.duplex, color: st.opts.color, scan: st.opts.scan, quality: st.opts.quality }));
 }));
 // Same rule as the server: "1-3, 5" style, page numbers from 1, ranges low to high.
 function checkPages(v) {
@@ -720,7 +765,7 @@ function renderPicks() {
 }
 $('picks').addEventListener('click', e => {
   const b = e.target.closest('.pick'); if (!b) return;
-  st.printer = b.dataset.name; renderPicks(); renderStatus();
+  st.printer = b.dataset.name; renderPicks(); renderStatus(); loadCaps();
 });
 
 // ── Print ────────────────────────────────────────────────────────────────────
@@ -757,8 +802,9 @@ async function sendPrint() {
     fd.append('file', st.files[i]);
     fd.append('printer', st.printer);
     fd.append('copies', String(st.copies));
-    fd.append('duplex', st.opts.duplex);
-    fd.append('color', st.opts.color);
+    fd.append('duplex', effOpt('duplex'));
+    fd.append('color', effOpt('color'));
+    fd.append('quality', effOpt('quality'));
     if (pages) fd.append('pages', pages);
     try {
       const d = await api('POST', '/api/print', fd);

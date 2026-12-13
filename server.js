@@ -129,7 +129,7 @@ function getSessionUser(req) {
 const USER_ALLOWED = [
   /^\/api\/me$/, /^\/api\/logout$/,
   /^\/api\/printers$/, /^\/api\/printers\/refresh$/,
-  /^\/api\/cups\/printers$/, /^\/api\/print$/, /^\/api\/cups\/jobs$/,
+  /^\/api\/cups\/printers$/, /^\/api\/print$/, /^\/api\/print\/options$/, /^\/api\/cups\/jobs$/,
   /^\/api\/cups\/jobs\/[^/]+\/status$/, /^\/api\/cups\/jobs\/[^/]+\/cancel$/,
   /^\/api\/simple\/status$/, /^\/api\/simple\/scan/, /^\/api\/simple\/resume$/,
   /^\/api\/scans/,
@@ -1052,7 +1052,42 @@ function normalizePageRanges(raw) {
   return t;
 }
 
-function printFile(filePath, printerName, copies, duplex, colorMode, title, pageRanges) {
+// ── What a printer can do (two-sided, color, quality) ─────────────────────────
+// Read from the queue's options (lpoptions -l). Anything we can't read counts as
+// possible, so a printer is never locked out by a missing answer.
+const DEMO_CAPS = {
+  'demo-office-laser': { duplex:true,  color:false, quality:['draft','normal','high'] },
+  'demo-photo-inkjet': { duplex:false, color:true,  quality:['draft','normal','high'] },
+};
+const ALL_CAPS = { duplex:true, color:true, quality:['draft','normal','high'], known:false };
+const capsCache = new Map();
+function parsePrinterCaps(out) {
+  const opts = {};
+  for (const line of String(out||'').split('\n')) {
+    const m = line.match(/^([^/:]+)(?:\/[^:]*)?:\s*(.*)$/);
+    if (m) opts[m[1].trim()] = m[2].split(/\s+/).filter(Boolean).map(v => v.replace(/^\*/, ''));
+  }
+  const duplexOpt = opts.Duplex || opts.sides || null;
+  const duplex = duplexOpt ? duplexOpt.some(v => /DuplexNoTumble|DuplexTumble|two-sided/i.test(v)) : false;
+  const colorOpt = opts.ColorModel || opts['print-color-mode'] || null;
+  const color = colorOpt ? colorOpt.some(v => !/^(Gray|Grey|Mono|Monochrome|KGray|FastGray|DeviceGray|Black|monochrome)$/i.test(v)) : true;
+  const qOpt = opts.cupsPrintQuality || opts['print-quality'] || null;
+  const quality = qOpt ? ['draft','normal','high'].filter(q => qOpt.some(v => v.toLowerCase() === q || ({draft:'3',normal:'4',high:'5'})[q] === v)) : [];
+  return { duplex, color, quality, known:true };
+}
+function printerCaps(name) {
+  const demo = DEMO_CAPS[String(name||'').toLowerCase()];
+  if (demo && isDemoName(name)) return Promise.resolve({ ...demo, known:true });
+  const key = queueKey(name), hit = capsCache.get(key);
+  if (hit && Date.now() - hit.at < 10*60*1000) return Promise.resolve(hit.caps);
+  return new Promise(resolve => execFile('lpoptions', ['-p', name, '-l'], { timeout:8000 }, (err, out) => {
+    const caps = err || !String(out||'').trim() ? ALL_CAPS : parsePrinterCaps(out);
+    capsCache.set(key, { at: Date.now(), caps });
+    resolve(caps);
+  }));
+}
+
+function printFile(filePath, printerName, copies, duplex, colorMode, title, pageRanges, quality) {
   return new Promise((resolve,reject) => {
     const n = Math.min(99, Math.max(1, parseInt(copies,10) || 1));
     if (isDemoName(printerName)) return resolve(demoPrint(printerName, n, filePath));
@@ -1063,6 +1098,8 @@ function printFile(filePath, printerName, copies, duplex, colorMode, title, page
     if (colorMode==='color') args.push('-o','print-color-mode=color');
     else if (colorMode==='mono') args.push('-o','print-color-mode=monochrome');
     if (pageRanges) args.push('-o', 'page-ranges='+pageRanges);
+    const q = { draft:'3', normal:'4', high:'5' }[quality];
+    if (q) args.push('-o', 'print-quality='+q);
     args.push(filePath);
     execFile('lp', args, (err,stdout,stderr) => {
       if (err) return reject(new Error(stderr||err.message));
@@ -1464,7 +1501,8 @@ app.get('/api/cups/jobs/:jobId/status', async (req,res) => {
 });
 app.post('/api/print', upload.single('file'), async (req,res) => {
   if (!req.file) return res.status(400).json({error:'No file uploaded'});
-  const {printer, copies, duplex, color} = req.body;
+  const {printer, copies} = req.body;
+  let {duplex, color, quality} = req.body;
   const pageRanges = normalizePageRanges(req.body.pages);
   if (pageRanges === null) { try{fs.unlinkSync(req.file.path);}catch{} return res.status(400).json({error:'Pages should look like 1-3, 5'}); }
   if (!printer) { try{fs.unlinkSync(req.file.path);}catch{} return res.status(400).json({error:'printer name required'}); }
@@ -1476,7 +1514,12 @@ app.post('/api/print', upload.single('file'), async (req,res) => {
   try {
     let toPrint = req.file.path;
     if (OFFICE_EXT.test(req.file.originalname) && !isDemoName(printer)) { conv = await convertToPdf(req.file.path); toPrint = conv.pdfPath; }
-    const result = await printFile(toPrint, printer, copies||1, duplex||'none', color||'', req.file.originalname, pageRanges);
+    // Leave out choices this printer can't do, rather than letting CUPS fail or ignore them oddly.
+    const caps = await printerCaps(printer);
+    if (!caps.duplex) duplex = 'none';
+    if (!caps.color && color === 'color') color = '';
+    if (!caps.quality.includes(quality)) quality = '';
+    const result = await printFile(toPrint, printer, copies||1, duplex||'none', color||'', req.file.originalname, pageRanges, quality);
     if (result.jobId) rememberJobOwner(result.jobId, req.user.username, req.file.originalname);
     res.json({ok:true,...result});
   } catch(e) {
@@ -1485,6 +1528,12 @@ app.post('/api/print', upload.single('file'), async (req,res) => {
     try { fs.unlinkSync(req.file.path); } catch {}
     if (conv) { try { fs.rmSync(conv.cleanupDir, {recursive:true, force:true}); } catch {} }
   }
+});
+
+app.get('/api/print/options', async (req,res) => {
+  const name = String(req.query.printer || '');
+  if (!name || !isPrinterNameAllowed(req.user, name)) return res.status(403).json({error:"You can't use this printer"});
+  res.json(await printerCaps(name));
 });
 
 // Scans
