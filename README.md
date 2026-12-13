@@ -66,7 +66,7 @@ Turn on **Simple mode** for a user (Users → edit → *Simple mode*) and they g
 3. A preview, then copies, pages (all or a range like `1-3, 5`), one or both sides, color or black & white, and quality (Fast, Normal or Best). Photos get a size instead: whole page, 5 × 7, 4 × 6 or wallet, printed at real size on Letter paper with copies sharing a sheet. Sides, color, quality and photo size are remembered for next time. Choices the printer can't do are greyed out with a short reason, for example "This printer can only print on one side of the paper." The dashboard's Print page does the same.
 4. *"Printing… your pages are coming out"* → *"All done!"*, with a **Stop printing** button in case of a mistake.
 
-Below the buttons, **Ink and paper** shows each cartridge's level. Tapping it opens the printer page: each ink in plain words (*"About half left · about 700 pages"*, *"Getting low"*) with the cartridge to buy, paper levels, and their own waiting prints, each with a **Stop** button (two taps, so nothing is stopped by accident). Other people's prints show only as a count.
+Below the buttons, **Ink and paper** shows each cartridge's level. When the printer needs attention, simple mode lists what to check step by step (power and Wi-Fi lights, stuck paper, an open door, paper, ink), with a **Check again** button. Tapping it opens the printer page: each ink in plain words (*"About half left · about 700 pages"*, *"Getting low"*) with the cartridge to buy, paper levels, and their own waiting prints, each with a **Stop** button (two taps, so nothing is stopped by accident). Other people's prints show only as a count.
 
 <p align="center"><img width="300" alt="Simple mode printer page: paused printer with a Turn the printer back on button, ink levels in plain words, paper, and waiting prints with Stop buttons" src="docs/screenshots/simple-printer.png"></p>
  If the printer is paused (CUPS also pauses a printer by itself when it can't reach it), a **Turn the printer back on** button appears; simple-mode users can turn their own printers back on but can't pause them.
@@ -99,6 +99,8 @@ Admins can see exactly what a simple-mode user sees at `/simple`.
 - Toner/ink levels per cartridge with low-toner threshold alerts
 - Estimated pages left per cartridge: from the printer if it reports pages, otherwise from the cartridge's rated yield at first, then from how many pages each 1% actually lasts on your printer
 - Which cartridge or toner to buy for each supply (for example HP 67 Black, or HP 67XL for more pages), with a Shop link. Read from the supply name when the printer gives a part number, otherwise looked up from the printer model for common HP and Brother models. You can type your own for any printer in Edit printer
+- Printer tools in Details → Tools: print a test page (colour bars, grey scale, fine lines, small text), clean the print heads when the printer accepts the command, and a link to the printer's own web page
+- Stuck prints are cancelled automatically after a set time (3 hours by default, Settings → Stuck prints), and whoever sent them sees a note the next time they open Spool
 - Paper tray status and empty tray detection
 - Jam, cover-open, and service alert detection
 - Online/offline state with consecutive-failure debounce (avoids false alarms from transient SNMP timeouts)

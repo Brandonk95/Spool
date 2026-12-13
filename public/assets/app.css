@@ -422,3 +422,10 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 /* One-tap switch to simple mode (admins on phones) */
 .view-swap { flex: none; height: 34px; padding: 0 12px; margin-left: 8px; }
 .view-swap[hidden] { display: none; }
+
+/* Details → Tools */
+.tool-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.tool-row:last-child { border-bottom: 0; }
+.tool-row > div { flex: 1; min-width: 0; }
+.tool-row .t-desc { font-size: 13px; color: var(--text-2); margin-top: 3px; line-height: 1.45; }
+.tool-row .btn { flex: none; }

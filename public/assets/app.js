@@ -676,6 +676,13 @@ RENDER.settings = async c => {
         <button class="btn btn-secondary" data-action="clear-cache" data-busy="Clearing">${icon('refresh', 'sm')}Clear cache and reload</button></div>
     </div>
     <div class="card">
+      <div class="card-head"><div><div class="card-title">Stuck prints</div><div class="card-desc">A print still waiting after this long (printer off, out of paper, unreachable) is cancelled, so it doesn't block others or come out hours later. Whoever sent it sees a note next time they open Spool.</div></div></div>
+      <div class="card-pad"><div class="row" style="align-items:flex-end">
+        <div class="field" style="margin:0"><label>Cancel prints waiting longer than</label>
+          <select class="select" id="s-stuck">${[[0.5, '30 minutes'], [1, '1 hour'], [3, '3 hours'], [6, '6 hours'], [24, '1 day'], [0, 'Never cancel']].map(([v, l]) => `<option value="${v}"${Number(s.stuckJobHours ?? 3) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <button class="btn btn-primary" data-action="save-stuck" data-busy="Saving">Save</button></div></div>
+    </div>
+    <div class="card">
       <div class="card-head"><div><div class="card-title">Telegram alerts</div><div class="card-desc">Get a message when toner runs low, paper runs out, or a printer goes offline.</div></div>
         <label class="switch"><input type="checkbox" id="s-enabled" ${t.enabled ? 'checked' : ''}/><span></span></label></div>
       <div class="card-pad">
@@ -789,16 +796,87 @@ function detailsDrawer(p, tab = 'info') {
     supplies: `<div class="stack">${tonerSection(p, true) || '<p class="muted">Printer is offline.</p>'}${(p.trays || []).length ? `<div><div class="mini-label">Paper trays</div><div class="levels">${p.trays.map(t => `<div class="level-row"><div class="level-name">${esc(t.name)}</div><div class="level-pct">${t.unsupported ? '<span class="muted">Not reported</span>' : t.pct + '% · ' + esc(t.status)}</div><div class="bar"><span style="width:${t.unsupported ? 0 : t.pct}%;background:var(--text-2)"></span></div></div>`).join('')}</div></div>` : ''}</div>`,
     alerts: (p.alerts || []).length ? `<div class="stack">${alertsInline(p, 99)}</div>` : emptyState('checkCircle', 'No alerts', '', '', true),
     pages: `<div class="stat-value" style="font-size:34px">${fmtNum(p.pages)}</div><div class="stat-label" style="margin-bottom:18px">Total pages printed</div>${chart}`,
+    tools: `<div class="stack" id="dr-tools"><div class="loading"><span class="spinner"></span> Loading…</div></div>`,
   };
-  const names = { info: 'Info', supplies: 'Supplies', alerts: `Alerts${(p.alerts || []).length ? ' (' + p.alerts.length + ')' : ''}`, pages: 'Pages' };
+  const names = { info: 'Info', supplies: 'Supplies', alerts: `Alerts${(p.alerts || []).length ? ' (' + p.alerts.length + ')' : ''}`, pages: 'Pages', tools: 'Tools' };
   const m = openModal({
     drawer: true, title: esc(p.name), desc: statusPill(p) + `<span class="muted" style="margin-left:8px">${esc(p.location || p.ip)}</span>`,
     body: `<div class="tabs">${Object.keys(panels).map(k => `<button data-tab="${k}">${names[k]}</button>`).join('')}</div><div class="modal-body" id="dr-body" style="flex:1"></div>
       <div class="modal-foot" style="border-top:1px solid var(--border);padding-top:14px"><button class="btn btn-secondary" data-close data-go="print" data-printer="${esc(p.name)}">${icon('printer', 'sm')}Print to this</button><button class="btn btn-secondary" data-close data-action="edit-printer" data-id="${p.id}">${icon('edit', 'sm')}Edit</button></div>`,
   });
-  const show = k => { $$('.tabs button', m.el).forEach(b => b.classList.toggle('on', b.dataset.tab === k)); $('#dr-body').innerHTML = panels[k]; };
+  const show = k => { $$('.tabs button', m.el).forEach(b => b.classList.toggle('on', b.dataset.tab === k)); $('#dr-body').innerHTML = panels[k]; if (k === 'tools') fillTools(p); };
   m.el.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
   show(panels[tab] ? tab : 'info');
+}
+
+// Tools tab: test page, head cleaning (when the printer takes the command) and the printer's own page.
+async function fillTools(p) {
+  const box = $('#dr-tools'); if (!box) return;
+  let t;
+  try { t = await api.get('/api/printers/' + encodeURIComponent(p.id) + '/tools'); } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  if (!box.isConnected) return;
+  const row = (title, desc, btn) => `<div class="tool-row"><div><div class="t-title">${title}</div><div class="t-desc">${desc}</div></div>${btn}</div>`;
+  box.innerHTML = [
+    row('Print a test page', 'Colour bars, a grey scale and fine lines, to check for streaks, faded colours or missing lines.',
+      t.queue ? `<button class="btn btn-secondary btn-sm" data-tool="test">${icon('printer', 'sm')}Print</button>` : '<span class="muted">No print queue</span>'),
+    row('Clean the print heads', t.canClean ? 'Helps with streaks or missing colours. Uses a little ink; try once or twice, not more.'
+        : 'This printer does not take a cleaning command from Spool. Use its own page below (often under Tools or Print quality) or the menu on the printer.',
+      t.canClean ? `<button class="btn btn-secondary btn-sm" data-tool="clean">${icon('droplet', 'sm')}Clean</button>` : ''),
+    t.webUrl ? row("Open the printer's own page", 'Settings, cleaning, alignment and the printer\'s status. Works from the same network as the printer, or through Tailscale.',
+      `<a class="btn btn-secondary btn-sm" href="${esc(t.webUrl)}" target="_blank" rel="noopener">${icon('globe', 'sm')}Open</a>`) : '',
+  ].join('');
+  box.addEventListener('click', async e => {
+    const b = e.target.closest('[data-tool]'); if (!b) return;
+    await withBusy(b, async () => {
+      try {
+        if (b.dataset.tool === 'clean') {
+          if (!await confirmDialog({ title: 'Clean the print heads?', message: 'The printer runs its cleaning cycle. It takes a minute or two and uses a little ink.', confirmText: 'Clean' })) return;
+          await api.post('/api/printers/' + encodeURIComponent(p.id) + '/clean', {});
+          toast('Cleaning started on ' + p.name);
+        } else {
+          const fd = new FormData();
+          fd.append('file', new File([await makeTestPage(p)], 'Spool test page.pdf', { type: 'application/pdf' }));
+          fd.append('printer', t.queue); fd.append('copies', '1');
+          const r = await fetch('/api/print', { method: 'POST', body: fd });
+          const out = await r.json().catch(() => ({}));
+          if (!r.ok || out.ok === false) throw new Error(out.error || 'Could not print the test page');
+          toast('Test page sent to ' + p.name);
+        }
+      } catch (err) { toast(err.message, 'bad'); }
+    });
+  });
+}
+// A Letter page that shows the usual print problems: colour bars (each ink on its own and mixed),
+// a grey ramp, fine lines and small text.
+async function makeTestPage(p) {
+  const DPI = 150, c = document.createElement('canvas'); c.width = 8.5 * DPI; c.height = 11 * DPI;
+  const g = c.getContext('2d'), W = c.width, font = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif', L = 0.75 * DPI, R = W - L;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, c.height);
+  g.fillStyle = '#111'; g.font = `800 48px ${font}`; g.fillText('Spool test page', L, 1.1 * DPI);
+  g.font = `500 24px ${font}`; g.fillStyle = '#444';
+  g.fillText(`${p.name}${p.model ? ' · ' + p.model : ''} · ${new Date().toLocaleString()}`, L, 1.45 * DPI);
+  const label = (txt, y) => { g.fillStyle = '#111'; g.font = `700 24px ${font}`; g.fillText(txt, L, y); };
+  let y = 2.1 * DPI;
+  label('Colour bars: each should be solid, with no white lines', y);
+  const cols = ['#00aeef', '#ec008c', '#fff200', '#000000', '#ff0000', '#00a651', '#2e3192'];
+  const names = ['Cyan', 'Magenta', 'Yellow', 'Black', 'Red', 'Green', 'Blue'];
+  const bw = (R - L) / cols.length;
+  cols.forEach((col, i) => { g.fillStyle = col; g.fillRect(L + i * bw + 4, y + 18, bw - 8, 1.3 * DPI); g.fillStyle = '#333'; g.font = `500 20px ${font}`; g.fillText(names[i], L + i * bw + 6, y + 18 + 1.3 * DPI + 26); });
+  y += 2.1 * DPI;
+  label('Grey scale: every step should look different', y);
+  for (let i = 0; i < 11; i++) { const v = Math.round(255 * i / 10); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(L + i * (R - L) / 11, y + 18, (R - L) / 11, 0.7 * DPI); }
+  g.strokeStyle = '#999'; g.lineWidth = 1; g.strokeRect(L, y + 18, R - L, 0.7 * DPI);
+  y += 1.3 * DPI;
+  label('Fine lines: should be sharp and unbroken', y);
+  for (let i = 0; i < 24; i++) { g.strokeStyle = '#000'; g.lineWidth = 1 + (i % 3); const x = L + i * (R - L) / 24; g.beginPath(); g.moveTo(x, y + 20); g.lineTo(x + 0.4 * DPI, y + 20 + 1.1 * DPI); g.stroke(); }
+  y += 1.7 * DPI;
+  label('Small text: should be easy to read', y);
+  [10, 8, 6].forEach((pt, i) => { g.fillStyle = '#000'; g.font = `400 ${Math.round(pt * DPI / 72)}px ${font}`; g.fillText(`${pt} pt: The quick brown fox jumps over the lazy dog. 0123456789`, L, y + 40 + i * 34); });
+  y += 2.0 * DPI;
+  g.fillStyle = '#666'; g.font = `500 20px ${font}`;
+  g.fillText('Streaks or a missing colour? Clean the print heads (Details → Tools), then print this page again.', L, Math.min(y, c.height - 0.8 * DPI), R - L);
+  const jpeg = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95))).arrayBuffer());
+  return pageImagePdf(jpeg, c.width, c.height);
 }
 
 async function userModal(u) {
@@ -1060,6 +1138,9 @@ const ACTIONS = {
     try { await api.del('/api/users/' + encodeURIComponent(el.dataset.user)); toast('User deleted'); route(); } catch (e) { toast(e.message, 'bad'); }
   },
   'login-link': el => loginLinkModal(el.dataset.user),
+  'save-stuck': async btn => withBusy(btn, async () => {
+    try { await api.post('/api/settings', { stuckJobHours: Number($('#s-stuck').value) }); toast('Saved'); } catch (e) { toast(e.message, 'bad'); }
+  }),
   'save-telegram': async btn => withBusy(btn, async () => {
     try {
       await api.post('/api/settings', { telegram: {
@@ -1179,6 +1260,7 @@ async function init() {
   await route();
   if (isAdmin() && S.view !== 'overview') loadPrinters().catch(() => {}); // fill the alerts badge
   if (isAdmin()) showWhatsNew().catch(() => {});
+  showNotices().catch(() => {});
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   let deferred = null;
@@ -1191,6 +1273,13 @@ async function init() {
 }
 // After an update, a small card in the corner sums up what changed since this browser last
 // saw it (changelog.json). Shown once; closing it marks everything as seen.
+// Prints Spool cancelled because they waited too long; shown once, then cleared.
+async function showNotices() {
+  const { notices = [] } = await api.get('/api/notices');
+  if (!notices.length) return;
+  notices.forEach(n => toast(`"${n.title}" on ${n.printer} was cancelled: it waited more than ${n.waited}${n.reason ? ' (' + n.reason.toLowerCase() + ')' : ''}. Print it again when the printer is ready.`, 'info'));
+  api.post('/api/notices/dismiss', {}).catch(() => {});
+}
 async function showWhatsNew() {
   const { entries = [] } = await api.get('/api/changelog');
   if (!entries.length) return;

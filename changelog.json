@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-12-13-tools-stuck-help",
+    "date": "2026-12-13",
+    "items": [
+      "Prints stuck for more than 3 hours (printer off, out of paper) are cancelled so they don't block others or come out hours later. Whoever sent one sees a note next time. Change the time in Settings → Stuck prints.",
+      "Details has a new Tools tab: print a test page, clean the print heads (when the printer allows it), and open the printer's own web page.",
+      "Simple mode now lists what to check, step by step, when the printer is off, jammed, open, or out of paper or ink, with a Check again button.",
+      "Fixed: a printer that was busy printing could disappear from the printer lists."
+    ]
+  },
+  {
     "id": "2026-12-13-photo-fill-order",
     "date": "2026-12-13",
     "items": [

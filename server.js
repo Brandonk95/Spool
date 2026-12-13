@@ -143,7 +143,7 @@ const USER_ALLOWED = [
   /^\/api\/cups\/printers$/, /^\/api\/print$/, /^\/api\/print\/options$/, /^\/api\/cups\/jobs$/,
   /^\/api\/cups\/jobs\/[^/]+\/status$/, /^\/api\/cups\/jobs\/[^/]+\/cancel$/,
   /^\/api\/simple\/status$/, /^\/api\/simple\/scan/, /^\/api\/simple\/resume$/,
-  /^\/api\/scans/,
+  /^\/api\/scans/, /^\/api\/notices(\/dismiss)?$/,
 ];
 const PUBLIC_PATHS = [/^\/login$/, /^\/api\/login$/, /^\/assets\//, /^\/k\/[a-f0-9]+$/, /^\/manifest\.json$/, /^\/sw\.js$/, /^\/healthz$/];
 
@@ -340,7 +340,8 @@ const SETTINGS_FILE = process.env.SETTINGS_FILE || dataPath('settings.json');
 const DEFAULT_SETTINGS = {
   telegram: { enabled:false, botToken:'', chatId:'', alertToner:true, tonerThreshold:20,
               alertOffline:true, alertJams:true, alertTrayEmpty:true, cooldownMinutes:240 },
-  network: { scanSubnet:'' }
+  network: { scanSubnet:'' },
+  stuckJobHours: 3, // prints waiting longer than this are cancelled (0 = never)
 };
 function loadSettings() {
   try { if (fs.existsSync(SETTINGS_FILE)) return {...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE,'utf8'))}; } catch {}
@@ -1325,8 +1326,9 @@ function getCupsPrinterDetail() {
       lines.forEach(line=>{
         const dm=line.match(/system default destination:\s*(\S+)/i);
         if (dm) defaultPrinter=dm[1];
-        const pm=line.match(/^printer\s+(\S+)\s+(is idle|is printing|disabled)/i);
-        if (pm) printers.push({name:pm[1], state:pm[2]});
+        // CUPS says "now printing <job>" while a job runs (older versions: "is printing").
+        const pm=line.match(/^printer\s+(\S+)\s+(is idle|is printing|now printing|disabled)/i);
+        if (pm) printers.push({name:pm[1], state:/printing/i.test(pm[2]) ? 'is printing' : pm[2]});
       });
       if (demoOn()) {
         demoTick();
@@ -1822,19 +1824,43 @@ function describePrinter(queueName, cupsState) {
 function describeQueue(queueName, cupsState) {
   const snmpP = (liveCache().data||[]).find(p => sameQueue(p.name, queueName));
   const st = String(cupsState||'').toLowerCase();
-  const out = (level, title, hint) => ({ level, title, hint: hint||'' });
+  const out = (level, title, hint, steps) => ({ level, title, hint: hint||'', ...(steps ? { steps } : {}) });
   // CUPS also pauses a printer by itself after it fails to reach it, so people can turn it back on.
   if (st.includes('disabled')) return { ...out('bad', 'The printer is paused', 'Nothing will print until it is turned back on.'), paused: true };
   if (snmpP && snmpP.online === false && !snmpP.snmpError)
-    return out('bad', 'The printer seems to be turned off', 'Check that it is plugged in and the power light is on.');
+    return out('bad', 'The printer seems to be turned off', 'Spool cannot reach it.', [
+      'Make sure the printer is plugged in and switched on. Its power light should be lit.',
+      'If it is asleep, press any button on the printer to wake it up.',
+      'Look at the Wi-Fi light on the printer. If it is off or blinking, turn the printer off, wait 10 seconds, and turn it back on.',
+      'Wait a minute, then tap Check again.',
+    ]);
   const alerts = (snmpP && snmpP.alerts) || [];
   const has = re => alerts.some(a => re.test(a.desc||''));
-  if (has(/jam/i)) return out('bad', 'Paper is stuck in the printer', 'Gently open the printer and pull out any stuck paper.');
-  if (has(/cover|door|open/i)) return out('bad', 'A door on the printer is open', 'Close all the doors and lids on the printer.');
+  if (has(/jam/i)) return out('bad', 'Paper is stuck in the printer', 'Gently open the printer and pull out any stuck paper.', [
+      'Turn the printer off.',
+      'Open the front door or the top lid.',
+      'Hold the stuck paper with both hands and pull it out slowly. Check for small torn pieces too.',
+      'Close everything and turn the printer back on.',
+    ]);
+  if (has(/cover|door|open/i)) return out('bad', 'A door on the printer is open', 'Close all the doors and lids on the printer.', [
+      'Look for a lid or door that is not fully closed, including the ink door at the front.',
+      'Push each one shut until it clicks.',
+    ]);
   if (has(/paper out|out of paper|tray empty|no paper|load paper|paper empty|input tray/i))
-    return out('bad', 'The printer is out of paper', 'Put more paper in the paper tray.');
-  if (has(/(toner|ink|cartridge|supply).*(empty|replace|out)|marker supply empty/i))
-    return out('bad', 'The printer is out of ink', 'The ink or toner needs replacing.');
+    return out('bad', 'The printer is out of paper', 'Put more paper in the paper tray.', [
+      'Open the paper tray.',
+      'Put in a stack of plain paper and slide the guides against its edges.',
+      'Close the tray. If the printer shows a message, press OK.',
+    ]);
+  if (has(/(toner|ink|cartridge|supply).*(empty|replace|out)|marker supply empty/i)) {
+    const empty = ((snmpP && snmpP.toners) || []).filter(t => !t.unknown && t.pct <= 5 && t.buy);
+    const parts = [...new Set(empty.map(t => t.buy.part))];
+    return out('bad', 'The printer is out of ink', 'The ink or toner needs replacing.', [
+      'Open the ink door on the printer.',
+      parts.length ? 'Take out the empty cartridge and put in a new ' + parts.join(' and ') + '.' : 'Take out the empty cartridge and put in a new one.',
+      'Close the door. The printer may print a page to line up the new ink.',
+    ]);
+  }
   if (st.includes('printing') || (snmpP && snmpP.status === 'Printing')) return out('busy', 'The printer is busy printing', '');
   const lowOnes = snmpP ? (snmpP.toners||[]).filter(t => !t.unknown && t.pct < ((SETTINGS.telegram&&SETTINGS.telegram.tonerThreshold)||20)) : [];
   if (lowOnes.length) {
@@ -1980,10 +2006,83 @@ app.post('/api/simple/scan/finish', (req,res) => {
 const jobOwners = new Map(), jobTitles = new Map();
 function rememberJobOwner(jobId, username, title) {
   jobOwners.set(jobId, username);
+  jobFirstSeen.set(jobId, Date.now());
   if (title) jobTitles.set(jobId, String(title).slice(0, 120));
   if (jobOwners.size > 500) { const k = jobOwners.keys().next().value; jobOwners.delete(k); jobTitles.delete(k); }
 }
 
+
+// ── Stuck prints ────────────────────────────────────────────────────────────
+// A print still waiting after SETTINGS.stuckJobHours (printer off, unreachable, out of
+// paper...) is cancelled, so it doesn't block the ones behind it or come out hours later
+// by surprise. Whoever sent it sees a note the next time they open Spool; admins also get
+// a Telegram message. Wait times are counted from when Spool first saw the job.
+const jobFirstSeen = new Map();
+const NOTICES_FILE = dataPath('job-notices.json');
+let jobNotices = {};
+try { jobNotices = JSON.parse(fs.readFileSync(NOTICES_FILE, 'utf8')) || {}; } catch {}
+function addNotice(username, n) {
+  const list = (jobNotices[username] = (jobNotices[username] || []).filter(x => Date.now() - x.at < 14 * 864e5));
+  list.push({ ...n, at: Date.now() });
+  if (list.length > 10) list.splice(0, list.length - 10);
+  try { writeJson(NOTICES_FILE, jobNotices); } catch {}
+}
+const hoursText = h => h < 1 ? (Math.round(h * 60) === 1 ? '1 minute' : Math.round(h * 60) + ' minutes') : (h === 1 ? '1 hour' : (Math.round(h * 10) / 10) + ' hours');
+async function clearStuckJobs() {
+  const hours = Number(SETTINGS.stuckJobHours);
+  const jobs = (await getJobStatus()).filter(j => !j.demo && j.printer);
+  const now = Date.now(), live = new Set(jobs.map(j => j.id));
+  for (const id of jobFirstSeen.keys()) if (!live.has(id)) jobFirstSeen.delete(id);
+  for (const j of jobs) {
+    if (!jobFirstSeen.has(j.id)) { jobFirstSeen.set(j.id, now); continue; }
+    if (!(hours > 0) || now - jobFirstSeen.get(j.id) < hours * 3600e3) continue;
+    try { await cancelJob(j.id); } catch (e) { console.warn('[stuck] could not cancel', j.id, e.message); continue; }
+    jobFirstSeen.delete(j.id);
+    const owner = jobOwners.get(j.id), title = jobTitles.get(j.id) || 'A print', printer = prettyName(j.printer);
+    const why = describeQueue(j.printer, ((await getCupsPrinterDetail()).printers || []).find(p => sameQueue(p.name, j.printer))?.state);
+    console.log('[stuck] cancelled', j.id, 'after', hoursText(hours), owner ? 'for ' + owner : '');
+    if (owner) addNotice(owner, { title, printer, waited: hoursText(hours), reason: why.level === 'bad' ? why.title : '' });
+    if (SETTINGS.telegram.enabled) sendTelegram(`🧹 Cancelled <b>${esc(title)}</b> on ${esc(printer)}${owner ? ' (from ' + esc(owner) + ')' : ''}: it waited more than ${hoursText(hours)}.`);
+  }
+}
+setInterval(() => clearStuckJobs().catch(e => console.warn('[stuck]', e.message)), 60000).unref();
+app.get('/api/notices', (req, res) => res.json({ notices: jobNotices[req.user.username] || [] }));
+app.post('/api/notices/dismiss', (req, res) => {
+  if (jobNotices[req.user.username]) { delete jobNotices[req.user.username]; try { writeJson(NOTICES_FILE, jobNotices); } catch {} }
+  res.json({ ok: true });
+});
+
+// ── Printer tools (Details drawer) ──────────────────────────────────────────
+// The CUPS queue for a dashboard printer, whether it can take a head-cleaning command, and
+// the printer's own web page (reachable from the same network, or over Tailscale).
+async function printerTools(p) {
+  const queues = ((await getCupsPrinterDetail()).printers || []).map(q => q.name);
+  const queue = queues.find(n => sameQueue(n, p.name)) || '';
+  let canClean = false;
+  if (isDemoName(p.name)) canClean = !!queue;
+  else if (queue) { try { canClean = /^\*cupsCommands:.*\bClean\b/mi.test(fs.readFileSync('/etc/cups/ppd/' + queue + '.ppd', 'utf8')); } catch {} }
+  return { queue, canClean, webUrl: p.ip && !p.demo ? 'http://' + p.ip + '/' : '' };
+}
+const findPrinter = id => allPrinters().find(x => String(x.id) === String(id));
+app.get('/api/printers/:id/tools', async (req, res) => {
+  const p = findPrinter(req.params.id);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  res.json(await printerTools(p));
+});
+app.post('/api/printers/:id/clean', async (req, res) => {
+  const p = findPrinter(req.params.id);
+  if (!p) return res.status(404).json({ error: 'not found' });
+  const tools = await printerTools(p);
+  if (!tools.canClean) return res.status(400).json({ error: 'This printer does not accept a cleaning command from Spool. Use its own web page or the menu on the printer.' });
+  if (isDemoName(p.name)) return res.json({ ok: true });
+  const f = path.join(os.tmpdir(), 'spool-clean-' + Date.now() + '.cmd');
+  try {
+    fs.writeFileSync(f, '#CUPS-COMMAND\nClean all\n');
+    await runOut('lp', ['-d', tools.queue, '-t', 'Clean print heads', '-o', 'document-format=application/vnd.cups-command', f]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+  finally { fs.rm(f, { force: true }, () => {}); }
+});
 
 // ── PWA manifest + service worker ────────────────────────────────────────────
 app.get('/manifest.json', (_req,res) => {
