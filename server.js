@@ -1472,7 +1472,7 @@ app.post('/api/print', upload.single('file'), async (req,res) => {
     let toPrint = req.file.path;
     if (OFFICE_EXT.test(req.file.originalname) && !isDemoName(printer)) { conv = await convertToPdf(req.file.path); toPrint = conv.pdfPath; }
     const result = await printFile(toPrint, printer, copies||1, duplex||'none', color||'', req.file.originalname, pageRanges);
-    if (result.jobId) rememberJobOwner(result.jobId, req.user.username);
+    if (result.jobId) rememberJobOwner(result.jobId, req.user.username, req.file.originalname);
     res.json({ok:true,...result});
   } catch(e) {
     res.status(500).json({error:e.message});
@@ -1631,6 +1631,26 @@ function describeQueue(queueName, cupsState) {
   return out('ok', 'The printer is ready', '');
 }
 const prettyName = n => String(n).replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim();
+// Supply names in everyday words, with the part number to buy kept apart:
+// "Black Cartridge HP CF230A" -> "Black cartridge" + "HP CF230A".
+function plainSupply(n) {
+  const raw = String(n||'');
+  const m = raw.match(/\b(HP\s+[A-Z0-9]{3,}|(?:TN|DR|LC)-?\d{3,4}[A-Z]{0,3})\b/i);
+  const part = m && !/unknown/i.test(m[1]) ? m[1].toUpperCase().replace(/^HP\s+/, 'HP ') : '';
+  let name = raw.replace(m ? m[1] : '', '').replace(/\bHP unknown\b/i, '').replace(/\s+/g, ' ').trim();
+  name = name ? name[0].toUpperCase() + name.slice(1).toLowerCase() : 'Ink';
+  return { name, part };
+}
+// Ink and paper for simple mode, from the same status the dashboard shows.
+function simpleSupplies(queueName) {
+  const sp = (liveCache().data||[]).find(p => sameQueue(p.name, queueName));
+  if (!sp || !sp.online) return null;
+  return {
+    inks: (sp.toners||[]).map(t => ({ ...plainSupply(t.name), pct: t.pct, color: t.color, pagesLeft: t.pagesLeft || null,
+      unknown: !!t.unknown, levelUnknown: !!t.levelUnknown })),
+    paper: (sp.trays||[]).filter(t => !t.unsupported && t.pct != null).map(t => ({ name: t.name, pct: t.pct })),
+  };
+}
 app.get('/api/simple/status', async (req,res) => {
   const detail = await getCupsPrinterDetail();
   let list = detail.printers || [];
@@ -1643,10 +1663,16 @@ app.get('/api/simple/status', async (req,res) => {
   // A preferred printer, if set and still available, is the only one shown.
   if (pref && list.some(p => sameQueue(p.name, pref)))
     list = list.filter(p => sameQueue(p.name, pref));
+  // Their own prints still waiting, which they can stop; other people's only as a count.
+  const waiting = (await annotateJobStatuses(await getJobStatus())).filter(j => list.some(p => sameQueue(p.name, j.printer)));
+  const mine = waiting.filter(j => jobOwners.get(j.id) === req.user.username);
   res.json({
     name: req.user.displayName || req.user.username,
     officeSupported: !!SOFFICE,
-    printers: list.map(p => ({ name: p.name, label: prettyName(p.name), isDefault: p.name === detail.defaultPrinter, ...describePrinter(p.name, p.state) })),
+    printers: list.map(p => ({ name: p.name, label: prettyName(p.name), isDefault: p.name === detail.defaultPrinter,
+      ...describePrinter(p.name, p.state), supplies: simpleSupplies(p.name) })),
+    jobs: mine.map(j => ({ id: j.id, title: jobTitles.get(j.id) || 'Your print', status: j.status, printer: j.printer })),
+    othersWaiting: waiting.length - mine.length,
   });
 });
 
@@ -1727,10 +1753,11 @@ app.post('/api/simple/scan/finish', (req,res) => {
 });
 
 // Remembers who sent each job so regular users can cancel their own prints.
-const jobOwners = new Map();
-function rememberJobOwner(jobId, username) {
+const jobOwners = new Map(), jobTitles = new Map();
+function rememberJobOwner(jobId, username, title) {
   jobOwners.set(jobId, username);
-  if (jobOwners.size > 500) jobOwners.delete(jobOwners.keys().next().value);
+  if (title) jobTitles.set(jobId, String(title).slice(0, 120));
+  if (jobOwners.size > 500) { const k = jobOwners.keys().next().value; jobOwners.delete(k); jobTitles.delete(k); }
 }
 
 

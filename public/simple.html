@@ -119,6 +119,46 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 .scan-img { width: 100%; max-height: 52vh; object-fit: contain; background: #fff; border-radius: 18px; border: 2px solid var(--line); }
 .scan-note { font-size: 1.05rem; color: var(--text-2); }
 
+/* Ink and paper */
+.pcard { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 18px 20px; border-radius: 22px; background: var(--card); border: 2px solid var(--line); text-align: left; font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+.pcard:active { background: #efece5; }
+.pcard:focus-visible { outline: 4px solid #1f4fd1; outline-offset: 4px; }
+.pc-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.pc-t { font-size: 1.2rem; font-weight: 700; }
+.pc-more { display: flex; align-items: center; gap: 4px; color: var(--blue); font-weight: 700; font-size: 1.05rem; }
+.inks { display: flex; flex-direction: column; gap: 10px; }
+.ink { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 12px; align-items: center; }
+.ink .nm { display: flex; align-items: center; gap: 10px; font-size: 1.05rem; font-weight: 600; min-width: 0; }
+.ink .nm span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ink .sw { width: 16px; height: 16px; border-radius: 5px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.ink .pc { font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ink .bar { grid-column: 1 / -1; height: 14px; border-radius: 999px; background: #ebe7de; overflow: hidden; }
+.ink .bar span { display: block; height: 100%; border-radius: 999px; }
+.ink .words { grid-column: 1 / -1; font-size: 1rem; color: var(--text-2); margin-top: -2px; }
+.ink .words.warn { color: var(--warn); font-weight: 700; }
+.ink .words.bad, .ink .pc.bad { color: var(--bad); font-weight: 700; }
+.ink .buy { grid-column: 1 / -1; font-size: .98rem; color: var(--text-2); }
+.ink .buy b { color: var(--text); }
+.minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 10px; }
+.mini { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.mini .pc { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mini .pc.bad { color: var(--bad); }
+.mini .bar { height: 12px; border-radius: 999px; background: #ebe7de; overflow: hidden; }
+.mini .bar span { display: block; height: 100%; border-radius: 999px; }
+.mini .nm { font-size: .9rem; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-jobs { font-size: 1.05rem; font-weight: 600; color: var(--blue); }
+.inkbig .ink .bar { height: 20px; }
+.inkbig { gap: 18px; }
+.job { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 2px solid #efece5; }
+.job:first-child { border-top: 0; padding-top: 0; }
+.job .jt { flex: 1; min-width: 0; }
+.job .jn { font-size: 1.1rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .js { font-size: 1rem; color: var(--text-2); }
+.job .js.busy { color: var(--blue); font-weight: 700; }
+.job button { min-height: 56px; padding: 0 18px; border-radius: 16px; border: 2px solid #e9b3ae; background: #fff; color: var(--bad); font: 700 1.05rem var(--font); cursor: pointer; flex: none; }
+.job button.sure { background: var(--bad); color: #fff; border-color: var(--bad); }
+.none { font-size: 1.05rem; color: var(--text-2); }
+
 /* Add-to-home-screen tip */
 .install { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; border-radius: 18px; background: #fff; border: 2px solid var(--line); }
 .install[hidden] { display: none; }
@@ -201,6 +241,11 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
     <button class="big blue" id="scan-btn" type="button" hidden>
       <svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
       Scan a document
+    </button>
+    <button class="pcard" id="pcard" type="button" hidden>
+      <div class="pc-head"><span class="pc-t" id="pc-t">Ink and paper</span><span class="pc-more">Details <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span></div>
+      <div class="minis" id="pc-inks"></div>
+      <div class="pc-jobs" id="pc-jobs" hidden></div>
     </button>
     <div class="install" id="install" hidden>
       <img src="/assets/icon-192.png" alt=""/>
@@ -381,6 +426,15 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
   </section>
 
   <!-- 6. Sign out (behind a confirmation, so a stray tap can't sign anyone out) -->
+  <section class="screen" id="s-printer" aria-labelledby="pr-title">
+    <h2 id="pr-title">Your printer</h2>
+    <div class="status" id="pr-status"><div class="dot"></div><div><div class="t"></div><div class="h"></div></div></div>
+    <div class="box" id="pr-ink-box"><div class="box-label">Ink</div><div class="inks inkbig" id="pr-inks"></div></div>
+    <div class="box" id="pr-paper-box"><div class="box-label">Paper</div><div class="inks inkbig" id="pr-paper"></div></div>
+    <div class="box"><div class="box-label">Your prints</div><div id="pr-jobs"></div></div>
+    <button class="plain" id="pr-back" type="button"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Back</button>
+  </section>
+
   <section class="screen" id="s-signout" aria-labelledby="so-title">
     <div class="center">
       <div class="ring bad"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></div>
@@ -467,6 +521,8 @@ async function loadStatus() {
     $('hello').textContent = 'Hello, ' + (st.info.name || 'there') + '!';
     $('who').textContent = 'Signed in as ' + (st.info.name || 'you') + ' ·';
     renderStatus();
+    renderPrinterCard();
+    if (document.querySelector('#s-printer.on')) renderPrinterScreen();
   } catch {
     $('status').className = 'status bad';
     $('status').querySelector('.dot').innerHTML = ICON.bad;
@@ -474,6 +530,78 @@ async function loadStatus() {
     $('status').querySelector('.h').textContent = 'Check that this device is on the home Wi-Fi.';
   }
 }
+
+// ── Ink, paper and prints ────────────────────────────────────────────────────
+const shown = () => current() || ((st.info && st.info.printers) || [])[0] || null;
+function inkWords(i) {
+  if (i.levelUnknown) return { text: "The printer can't tell how much is left", tone: '' };
+  if (i.unknown) return { text: 'There is ink left', tone: '' };
+  const pages = i.pagesLeft ? ' · about ' + i.pagesLeft.toLocaleString() + ' pages' : '';
+  if (i.pct <= 0) return { text: 'Empty. It needs replacing.', tone: 'bad' };
+  if (i.pct < 10) return { text: 'Almost empty' + pages, tone: 'bad' };
+  if (i.pct < 20) return { text: 'Getting low' + pages, tone: 'warn' };
+  if (i.pct < 40) return { text: 'Less than half left' + pages, tone: '' };
+  if (i.pct < 70) return { text: 'About half left' + pages, tone: '' };
+  return { text: 'Plenty left' + pages, tone: '' };
+}
+function inkRow(i, big) {
+  const w = inkWords(i), low = !i.unknown && i.pct < 20;
+  const pct = i.levelUnknown ? '?' : i.unknown ? '' : i.pct + '%';
+  return `<div class="ink"><div class="nm"><span class="sw" style="background:${esc(i.color || '#777')}"></span><span>${esc(i.name)}</span></div>
+    <div class="pc${low ? ' bad' : ''}">${pct}</div>
+    <div class="bar"><span style="width:${i.levelUnknown ? 0 : i.unknown ? 100 : i.pct}%;background:${esc(i.color || '#777')}"></span></div>
+    ${big ? `<div class="words ${w.tone}">${esc(w.text)}</div>${i.part && (low || big) ? `<div class="buy">To buy a new one, ask for <b>${esc(i.part)}</b></div>` : ''}` : ''}</div>`;
+}
+const jobState = j => j.status === 'printing' ? 'Printing now' : 'Waiting its turn';
+function renderPrinterCard() {
+  const p = shown(), sup = p && p.supplies, jobs = (st.info && st.info.jobs) || [];
+  const inks = (sup && sup.inks) || [];
+  $('pcard').hidden = !p || (!inks.length && !jobs.length);
+  if ($('pcard').hidden) return;
+  $('pc-t').textContent = inks.length ? 'Ink and paper' : 'Your printer';
+  $('pc-inks').innerHTML = inks.map(i => { const low = !i.unknown && i.pct < 20;
+    return `<div class="mini"><div class="pc${low ? ' bad' : ''}">${i.levelUnknown ? '?' : i.unknown ? 'OK' : i.pct + '%'}</div>
+      <div class="bar"><span style="width:${i.levelUnknown ? 0 : i.unknown ? 100 : i.pct}%;background:${esc(i.color || '#777')}"></span></div>
+      <div class="nm">${esc(i.name.replace(/\s*(ink|toner)?\s*cartridge$|\s+(ink|toner)$/i, '') || i.name)}</div></div>`; }).join('');
+  $('pc-jobs').hidden = !jobs.length;
+  $('pc-jobs').textContent = jobs.length === 1 ? (jobs[0].status === 'printing' ? 'Your print is printing now' : '1 of your prints is waiting')
+    : jobs.length + ' of your prints are waiting';
+}
+function renderPrinterScreen() {
+  const p = shown(); if (!p) return;
+  const sup = p.supplies || { inks: [], paper: [] };
+  $('pr-title').textContent = (st.info.printers.length > 1 ? p.label : 'Your printer');
+  const el = $('pr-status');
+  el.className = 'status ' + p.level;
+  el.querySelector('.dot').innerHTML = ICON[p.level === 'bad' ? 'bad' : p.level === 'busy' ? 'busy' : 'ok'];
+  el.querySelector('.t').textContent = p.title;
+  el.querySelector('.h').textContent = p.hint || '';
+  $('pr-ink-box').hidden = !sup.inks.length;
+  $('pr-inks').innerHTML = sup.inks.map(i => inkRow(i, true)).join('');
+  $('pr-paper-box').hidden = !sup.paper.length;
+  $('pr-paper').innerHTML = sup.paper.map(t => `<div class="ink"><div class="nm"><span>${esc(t.name)}</span></div><div class="pc${t.pct === 0 ? ' bad' : ''}">${t.pct}%</div>
+    <div class="bar"><span style="width:${t.pct}%;background:${t.pct === 0 ? 'var(--bad)' : '#5b5b5b'}"></span></div>
+    <div class="words${t.pct === 0 ? ' bad' : ''}">${t.pct === 0 ? 'Empty. Put more paper in.' : t.pct < 25 ? 'Running low' : 'Has paper'}</div></div>`).join('');
+  const jobs = st.info.jobs || [], others = st.info.othersWaiting || 0;
+  $('pr-jobs').innerHTML = (jobs.length ? jobs.map(j => `<div class="job"><div class="jt"><div class="jn">${esc(j.title)}</div>
+      <div class="js${j.status === 'printing' ? ' busy' : ''}">${jobState(j)}</div></div>
+      <button type="button" data-stop="${esc(j.id)}">Stop</button></div>`).join('') : '<p class="none">Nothing of yours is waiting to print.</p>')
+    + (others ? `<p class="none" style="margin-top:10px">${others === 1 ? '1 print from someone else is' : others + ' prints from other people are'} also in line.</p>` : '');
+}
+$('pcard').addEventListener('click', () => { renderPrinterScreen(); show('s-printer'); });
+$('pr-back').addEventListener('click', goHome);
+// Stopping takes two taps, so a print isn't stopped by accident.
+$('pr-jobs').addEventListener('click', async e => {
+  const b = e.target.closest('[data-stop]'); if (!b) return;
+  if (!b.classList.contains('sure')) {
+    b.classList.add('sure'); b.textContent = 'Tap again to stop';
+    setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = 'Stop'; } }, 4000);
+    return;
+  }
+  b.disabled = true; b.textContent = 'Stopping…';
+  try { await api('POST', '/api/cups/jobs/' + encodeURIComponent(b.dataset.stop) + '/cancel'); } catch {}
+  await loadStatus(); renderPrinterScreen();
+});
 
 // ── Choose file ──────────────────────────────────────────────────────────────
 const openPicker = adding => { st.adding = adding; $('file').value = ''; $('file').click(); };
@@ -849,8 +977,9 @@ $('install-yes').addEventListener('click', async () => {
   if (sc && sc.pages && sc.last) { st.ctx = 'scan'; st.scan.pages = sc.pages; st.scan.last = sc.last; showReview(); }
   await openSharedFile();
   setupInstallTip();
-  setInterval(() => { if (document.querySelector('#s-home.on')) loadStatus(); }, 20000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && document.querySelector('#s-home.on')) loadStatus(); });
+  const watching = () => document.querySelector('#s-home.on, #s-printer.on');
+  setInterval(() => { if (watching()) loadStatus(); }, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && watching()) loadStatus(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();
 </script>
