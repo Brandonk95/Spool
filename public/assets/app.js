@@ -1107,22 +1107,40 @@ function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.
 
 // ── Simple mode or dashboard (admins on phones) ────────────────────────────────
 const isPhone = () => matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1024px)').matches;
+// "Away" is 10 minutes with Spool not on screen; both pages share the last-seen time.
+const AWAY_MS = 10 * 60 * 1000;
+const markActive = () => localStorage.setItem('pd-last-active', String(Date.now()));
+const awayTooLong = () => Date.now() - (Number(localStorage.getItem('pd-last-active')) || 0) > AWAY_MS;
+function watchAway(onBack) {
+  setInterval(() => { if (!document.hidden) markActive(); }, 30000);
+  addEventListener('pagehide', markActive);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return markActive();
+    const away = awayTooLong();
+    markActive();
+    if (away) onBack();
+  });
+}
+let askingView = false;
 function useSimpleMode() { localStorage.setItem('pd-admin-view', 'simple'); location.href = '/simple' + location.search; }
 function askAdminView() {
+  if (askingView) return Promise.resolve('dashboard');
+  askingView = true;
   return new Promise(resolve => {
+    const done = v => { askingView = false; resolve(v); };
     const m = openModal({
       title: 'How do you want to use Spool on this phone?',
-      desc: 'You can switch any time.',
+      desc: 'Switch any time with the button at the top.',
       body: `<div class="modal-body view-pick">
         <button class="view-opt" data-view="simple">${icon('smile', 'lg')}<span><b>Simple mode</b><small>Big buttons to print, scan and check ink. The same screen your family uses.</small></span></button>
         <button class="view-opt" data-view="dashboard">${icon('grid', 'lg')}<span><b>Full dashboard</b><small>Every printer, alerts, the print queue, users and settings.</small></span></button>
       </div>`,
-      onClose: () => resolve('dashboard'),
+      onClose: () => { localStorage.setItem('pd-admin-view', 'dashboard'); done('dashboard'); },
     });
     m.el.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => {
       const v = b.dataset.view;
       localStorage.setItem('pd-admin-view', v);
-      if (v === 'simple') { resolve('simple'); location.href = '/simple' + location.search; }
+      if (v === 'simple') { done('simple'); location.href = '/simple' + location.search; }
       else m.close();
     }));
   });
@@ -1141,12 +1159,17 @@ async function init() {
 
   S.me = await api.get('/api/me');
   if (S.me.simpleMode) { location.href = '/'; return; }
-  // On a phone, an admin picks simple mode or the dashboard the first time; it's remembered
-  // on this device and can be switched from either side.
+  // On a phone, an admin is asked "simple mode or dashboard?" whenever Spool is opened after
+  // 10 minutes or more away. In between, the last choice is kept.
   if (isAdmin() && isPhone()) {
-    const pick = localStorage.getItem('pd-admin-view');
-    if (pick === 'simple') { location.replace('/simple' + location.search); return; }
-    if (!pick && await askAdminView() === 'simple') return;
+    const away = awayTooLong();
+    markActive();
+    if (away) { if (await askAdminView() === 'simple') return; }
+    else if (localStorage.getItem('pd-admin-view') === 'simple') { location.replace('/simple' + location.search); return; }
+    watchAway(() => askAdminView());
+    const vs = $('#view-swap');
+    vs.innerHTML = icon('smile', 'sm') + '<span>Simple</span>';
+    vs.hidden = false;
   }
   renderDemoBanner();
   const name = S.me.displayName || S.me.username;

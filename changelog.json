@@ -1,9 +1,10 @@
 [
   {
-    "id": "2026-12-13-phone-view",
+    "id": "2026-12-13-phone-view-2",
     "date": "2026-12-13",
     "items": [
-      "On a phone, admins are asked once whether to use simple mode or the full dashboard. Switch any time: \"Use simple mode\" in the dashboard menu, or \"Open the full dashboard\" at the top of simple mode."
+      "On a phone, admins are asked \"simple mode or the dashboard?\" each time Spool is opened after 10 minutes away (never in the middle of printing or scanning).",
+      "Switch with one tap: \"Simple\" at the top of the dashboard, or \"Switch to dashboard\" at the top of simple mode."
     ]
   },
   {

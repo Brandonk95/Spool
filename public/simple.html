@@ -221,6 +221,13 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 .sticky-go { position: sticky; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 5; padding-top: 10px; background: linear-gradient(to bottom, rgba(247,245,240,0), var(--bg) 30%); }
 .preview-bar { background: #1f2937; color: #fff; font: 600 15px var(--font); padding: 10px 16px; display: none; align-items: center; justify-content: center; gap: 12px; }
 .preview-bar a { color: #c7d2fe; }
+.preview-bar .swap-btn { color: #1f2937; background: #c7d2fe; padding: 6px 12px; border-radius: 999px; text-decoration: none; white-space: nowrap; }
+.view-ask { position: fixed; inset: 0; z-index: 50; background: rgba(20,20,20,.55); display: grid; place-items: center; padding: 20px; }
+.view-ask[hidden] { display: none; }
+.view-ask-card { width: min(420px, 100%); background: var(--bg); border-radius: 24px; padding: 24px 20px; display: flex; flex-direction: column; gap: 12px; }
+.view-ask-card h2 { margin: 0; font-size: 1.5rem; }
+.view-ask-card p { margin: 0 0 6px; color: var(--text-2); }
+.view-ask-card .big { font-size: 1.35rem; min-height: 84px; }
 @media (max-width: 420px) {
   html { font-size: 18px; }
   .step { width: 76px; height: 76px; }
@@ -230,7 +237,15 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 </style>
 </head>
 <body>
-<div class="preview-bar" id="preview-bar"><span id="preview-text">You're previewing simple mode.</span> <a href="/" id="preview-back">Open the full dashboard</a></div>
+<div class="preview-bar" id="preview-bar"><span id="preview-text">You're previewing simple mode.</span> <a href="/" id="preview-back" class="swap-btn">Switch to dashboard</a></div>
+<div class="view-ask" id="view-ask" hidden role="dialog" aria-modal="true" aria-labelledby="view-ask-title">
+  <div class="view-ask-card">
+    <h2 id="view-ask-title">Simple mode or the dashboard?</h2>
+    <p>Switch any time with the button at the top.</p>
+    <button class="big" type="button" id="ask-simple">Simple mode</button>
+    <button class="plain" type="button" id="ask-dash">Full dashboard</button>
+  </div>
+</div>
 <main>
   <!-- 1. Home -->
   <section class="screen" id="s-home" aria-labelledby="hello">
@@ -829,7 +844,28 @@ $('retry-btn').addEventListener('click', () => st.ctx === 'scan' ? showScanSetup
 $('home-btn').addEventListener('click', goHome);
 $('signout-btn').addEventListener('click', () => show('s-signout'));
 // Going to the dashboard from here is remembered, so it doesn't send you straight back.
-$('preview-back').addEventListener('click', () => localStorage.setItem('pd-admin-view', 'dashboard'));
+$('preview-back').addEventListener('click', () => { localStorage.setItem('pd-admin-view', 'dashboard'); markActive(); });
+
+// ── Simple mode or dashboard (admins on phones) ──────────────────────────────
+const isPhone = () => matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1024px)').matches;
+const AWAY_MS = 10 * 60 * 1000;
+const markActive = () => localStorage.setItem('pd-last-active', String(Date.now()));
+const awayTooLong = () => Date.now() - (Number(localStorage.getItem('pd-last-active')) || 0) > AWAY_MS;
+// Not in the middle of printing or scanning.
+const busyHere = () => !!document.querySelector('#s-working.on, #s-scan.on, #s-scanning.on, #s-scan-review.on, #s-confirm.on');
+function askView() { if (!busyHere()) { $('view-ask').hidden = false; $('ask-simple').focus(); } }
+function watchAway() {
+  setInterval(() => { if (!document.hidden) markActive(); }, 30000);
+  addEventListener('pagehide', markActive);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return markActive();
+    const away = awayTooLong();
+    markActive();
+    if (away) askView();
+  });
+}
+$('ask-simple').addEventListener('click', () => { localStorage.setItem('pd-admin-view', 'simple'); $('preview-text').textContent = 'Simple mode.'; $('view-ask').hidden = true; });
+$('ask-dash').addEventListener('click', () => { localStorage.setItem('pd-admin-view', 'dashboard'); markActive(); location.href = '/'; });
 $('stay-btn').addEventListener('click', goHome);
 $('signout-yes').addEventListener('click', async () => {
   try { await fetch('/api/logout', { method: 'POST' }); } catch {}
@@ -1107,6 +1143,13 @@ $('install-yes').addEventListener('click', async () => {
       $('preview-bar').style.display = 'flex';
       // An admin who chose simple mode on this phone: it's their view now, not a preview.
       if (localStorage.getItem('pd-admin-view') === 'simple') $('preview-text').textContent = 'Simple mode.';
+      // Admins on a phone are asked again after 10 minutes away (same as the dashboard).
+      if (st.me.role === 'admin' && isPhone()) {
+        const away = awayTooLong();
+        markActive();
+        if (away) askView();
+        watchAway();
+      }
     }
   } catch {}
   await loadStatus();
