@@ -1042,27 +1042,46 @@ function getCupsPrinterDetail() {
     });
   });
 }
-// Discover printers CUPS can see (network/IPP/DNS-SD) without adding them yet
+// Discover printers CUPS can see (network/IPP/DNS-SD) without adding them yet.
+// "lpinfo -l -v" also lists the backends themselves ("network socket", "network ipp"…);
+// only entries with a real address are printers.
 function lpinfoDiscover() {
   return new Promise(resolve => {
-    exec('lpinfo -v 2>/dev/null || echo ""', (err,stdout) => {
-      const found=[];
+    exec('lpinfo -l -v 2>/dev/null || echo ""', { timeout: 60000 }, (err,stdout) => {
+      const found=[]; let cur=null;
       (stdout||'').split('\n').forEach(line=>{
-        const m=line.trim().match(/^(network|direct)\s+(\S+)$/);
-        if (m) found.push({kind:m[1], uri:m[2]});
+        const dev=line.match(/^Device:\s+uri\s*=\s*(\S+)/);
+        if (dev) { cur={uri:dev[1]}; found.push(cur); return; }
+        const kv=line.match(/^\s+([\w-]+)\s*=\s*(.*)$/);
+        if (cur && kv) cur[kv[1]]=kv[2].trim();
       });
-      resolve(found);
+      const seen=new Set();
+      resolve(found.filter(f => /^[a-z]+:\/\/./i.test(f.uri) && !seen.has(f.uri) && seen.add(f.uri)).map(f => {
+        const model = f['make-and-model'] && f['make-and-model'] !== 'Unknown' ? f['make-and-model'] : '';
+        const info = f.info && f.info !== 'Unknown' ? f.info : '';
+        return { kind: f.class || 'network', uri: f.uri, name: model || info || hostOf(f.uri) || f.uri };
+      }));
     });
   });
 }
+const hostOf = uri => { try { return new URL(uri.replace(/^(socket|lpd|dnssd)/i, 'http')).hostname; } catch { return ''; } };
+// IPP Everywhere needs an IPP address. Printers found over raw socket (port 9100) or LPD
+// nearly always speak IPP too, so those are tried at the printer's standard IPP addresses.
 function lpadminAddPrinter(name, uri) {
-  return new Promise((resolve,reject) => {
-    const safe = name.replace(/[^a-zA-Z0-9_-]/g,'_');
-    execFile('lpadmin', ['-p', safe, '-E', '-v', uri, '-m', 'everywhere'], (err,stdout,stderr) => {
-      if (err) return reject(new Error(stderr||err.message));
+  const safe = name.replace(/[^a-zA-Z0-9_-]/g,'_');
+  const host = hostOf(uri);
+  const tries = /^(ipp|ipps|dnssd):/i.test(uri) ? [uri]
+    : host ? [`ipp://${host}/ipp/print`, `ipps://${host}/ipp/print`, `ipp://${host}/ipp`] : [uri];
+  const attempt = (i, lastErr) => new Promise((resolve,reject) => {
+    if (i >= tries.length) return reject(new Error(/^(socket|lpd):/i.test(uri)
+      ? "This printer doesn't answer over IPP, so Spool can't set it up automatically. Add it in CUPS with its own driver instead."
+      : (lastErr || 'Could not add the printer')));
+    execFile('lpadmin', ['-p', safe, '-E', '-v', tries[i], '-m', 'everywhere'], { timeout: 60000 }, (err,stdout,stderr) => {
+      if (err) return attempt(i+1, (stderr||err.message).trim()).then(resolve, reject);
       resolve(safe);
     });
   });
+  return attempt(0);
 }
 
 // ── SNMP subnet discovery ──────────────────────────────────────────────────────

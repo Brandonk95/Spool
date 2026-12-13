@@ -840,14 +840,14 @@ const ACTIONS = {
       try {
         const found = (await api.get('/api/cups/discover')).found || [];
         out.innerHTML = found.length ? `<div class="list">${found.map(f => `<div class="list-item">
-          <div class="pcard-icon">${icon('globe')}</div><div class="list-main"><div class="list-title">${esc(f.kind)}</div><div class="list-sub mono">${esc(f.uri)}</div></div>
-          <button class="btn btn-secondary btn-sm" data-action="add-cups" data-uri="${esc(f.uri)}">${icon('plus', 'sm')}Add queue</button></div>`).join('')}</div>`
+          <div class="pcard-icon">${icon('globe')}</div><div class="list-main"><div class="list-title">${esc(f.name || f.uri)}</div><div class="list-sub mono">${esc(f.uri)}</div></div>
+          <button class="btn btn-secondary btn-sm" data-action="add-cups" data-uri="${esc(f.uri)}" data-name="${esc(f.name || '')}">${icon('plus', 'sm')}Add queue</button></div>`).join('')}</div>`
           : emptyState('search', 'Nothing found', 'CUPS could not see any printers. Make sure the printer is on and supports IPP.', '', true);
       } catch (e) { out.innerHTML = emptyState('alertCircle', 'Search failed', esc(e.message), '', true); }
     });
   },
   'add-cups': async el => {
-    const name = await promptDialog({ title: 'Add print queue', message: 'Use the same name as the monitored printer so Spool can link them.', label: 'Queue name', value: 'Printer', confirmText: 'Add' });
+    const name = await promptDialog({ title: 'Add print queue', message: 'Use the same name as the monitored printer so Spool can link them.', label: 'Queue name', value: (el.dataset.name || 'Printer').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'Printer', confirmText: 'Add' });
     if (!name) return;
     try { const d = await api.post('/api/cups/discover/add', { name, uri: el.dataset.uri }); toast(`Added as "${d.name}"`); } catch (e) { toast(e.message, 'bad'); }
   },
