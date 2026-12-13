@@ -63,11 +63,42 @@ const ICONS = {
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
 // ── API ───────────────────────────────────────────────────────────────────────
+// ── Updates: clear cached files and reload when the server runs a newer version ──
+const PAGE_BUILD = document.querySelector('meta[name="spool-build"]')?.content || '';
+let newBuild = '';
+// Removes everything Spool keeps in this browser's cache (not a photo shared to Spool and
+// waiting to print), then loads the page again from the server.
+async function clearCacheAndReload() {
+  try { if ('caches' in window) for (const k of await caches.keys()) if (k !== 'spool-share') await caches.delete(k); } catch {}
+  try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch {}
+  location.reload();
+}
+// Never in the middle of something: a dialog open or a file picked to print.
+const busyNow = () => !!document.querySelector('.overlay') || !!printState.file;
+function reloadIfUpdated() {
+  if (!newBuild || busyNow()) return false;
+  if (sessionStorage.getItem('pd-reloaded-for') === newBuild) return false; // tried already; don't loop
+  sessionStorage.setItem('pd-reloaded-for', newBuild);
+  clearCacheAndReload();
+  return true;
+}
+function noticeBuild(b) {
+  if (!b || !PAGE_BUILD || b === PAGE_BUILD || newBuild === b) return;
+  newBuild = b;
+  if (document.hidden) reloadIfUpdated();
+}
+// Coming back to the tab is a good moment to check.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  fetch('/healthz', { cache: 'no-store' }).then(r => r.json()).then(d => { noticeBuild(d.build); reloadIfUpdated(); }).catch(() => {});
+});
+
 async function request(method, url, body) {
   const opts = { method, headers: {} };
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   const r = await fetch(url, opts);
+  noticeBuild(r.headers.get('X-Spool-Build'));
   if (r.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
   let d = {};
   try { d = await r.json(); } catch {}
@@ -211,6 +242,7 @@ function setHeader(view, actions = '') {
 function clearTimers() { S.timers.forEach(clearInterval); S.timers = []; }
 
 async function route() {
+  if (reloadIfUpdated()) return; // a newer version is running: load it before showing the next page
   let { view, params } = currentRoute();
   if (!VIEWS[view] || (VIEWS[view].admin && !isAdmin())) view = isAdmin() ? 'overview' : 'print';
   clearTimers();
@@ -624,6 +656,10 @@ RENDER.settings = async c => {
   const tog = (id, title, desc, on) => `<div class="toggle-row"><div><div class="t-title">${title}</div>${desc ? `<div class="t-desc">${desc}</div>` : ''}</div><label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}/><span></span></label></div>`;
   c.innerHTML = `<div class="stack narrow">
     <div class="card">
+      <div class="card-head"><div><div class="card-title">App version</div><div class="card-desc">Version <span class="mono">${esc(PAGE_BUILD || 'unknown')}</span>. After an update, open pages clear their saved files and reload on their own. If something still looks out of date, clear the cache here.</div></div>
+        <button class="btn btn-secondary" data-action="clear-cache" data-busy="Clearing">${icon('refresh', 'sm')}Clear cache and reload</button></div>
+    </div>
+    <div class="card">
       <div class="card-head"><div><div class="card-title">Telegram alerts</div><div class="card-desc">Get a message when toner runs low, paper runs out, or a printer goes offline.</div></div>
         <label class="switch"><input type="checkbox" id="s-enabled" ${t.enabled ? 'checked' : ''}/><span></span></label></div>
       <div class="card-pad">
@@ -912,6 +948,7 @@ async function downloadSignInCard(name, qrPng) {
 // Real printers have numeric ids, demo printers text ones; data attributes are always text.
 const printerById = id => S.printers.find(p => String(p.id) === String(id));
 const ACTIONS = {
+  'clear-cache': btn => { btn.disabled = true; clearCacheAndReload(); },
   refresh: async btn => {
     await withBusy(btn, async () => {
       if (['overview', 'alerts', 'supplies'].includes(S.view)) await loadPrinters(true);

@@ -126,6 +126,17 @@ function getSessionUser(req) {
   return u;
 }
 // API routes the 'user' role IS allowed to use (everything else is admin-only)
+// A short id for this exact version of the app, from the files themselves.
+const BUILD = (() => {
+  const h = crypto.createHash('sha1');
+  const walk = dir => { for (const f of fs.readdirSync(dir, { withFileTypes:true }).sort((a,b) => a.name.localeCompare(b.name))) {
+    const p = path.join(dir, f.name);
+    if (f.isDirectory()) walk(p); else h.update(f.name).update(fs.readFileSync(p));
+  } };
+  try { h.update(fs.readFileSync(__filename)); walk(PUBLIC_DIR); } catch { h.update(String(Date.now())); }
+  return h.digest('hex').slice(0, 10);
+})();
+
 const USER_ALLOWED = [
   /^\/api\/me$/, /^\/api\/logout$/,
   /^\/api\/printers$/, /^\/api\/printers\/refresh$/,
@@ -137,8 +148,11 @@ const USER_ALLOWED = [
 const PUBLIC_PATHS = [/^\/login$/, /^\/api\/login$/, /^\/assets\//, /^\/k\/[a-f0-9]+$/, /^\/manifest\.json$/, /^\/sw\.js$/, /^\/healthz$/];
 
 app.disable('x-powered-by');
+// Every response says which version is running; open pages compare it with their own
+// and reload (clearing cached files) after an update.
+app.use((_req, res, next) => { res.setHeader('X-Spool-Build', BUILD); next(); });
 app.use('/assets', express.static(path.join(PUBLIC_DIR, 'assets'), { maxAge: 0 }));
-app.get('/healthz', (_req,res) => res.json({ok:true}));
+app.get('/healthz', (_req,res) => res.json({ok:true, build:BUILD}));
 
 app.use((req, res, next) => {
   if (PUBLIC_PATHS.some(re => re.test(req.path))) return next();
@@ -156,7 +170,20 @@ app.use((req, res, next) => {
 });
 
 // ── Pages ─────────────────────────────────────────────────────────────────────
-const sendPage = (res, file) => { res.setHeader('Cache-Control','no-cache'); res.sendFile(path.join(PUBLIC_DIR, file)); };
+// Pages carry this version's build id, and link to /assets/app.css?v=<build>, so a browser
+// can never mix an old cached file with a new page.
+const pageCache = new Map();
+const sendPage = (res, file) => {
+  let html = pageCache.get(file);
+  if (!html) {
+    html = fs.readFileSync(path.join(PUBLIC_DIR, file), 'utf8')
+      .replace(/<head>/i, `<head>\n<meta name="spool-build" content="${BUILD}"/>`)
+      .replace(/(\/assets\/app\.(?:css|js))(["'])/g, (_m, u, q) => `${u}?v=${BUILD}${q}`);
+    pageCache.set(file, html);
+  }
+  res.setHeader('Cache-Control','no-cache');
+  res.type('html').send(html);
+};
 app.get('/login', (req,res) => {
   if (getSessionUser(req)) return res.redirect('/');
   sendPage(res, 'login.html');
@@ -1856,10 +1883,11 @@ app.get('/manifest.json', (_req,res) => {
 app.post('/share', (_req,res) => res.redirect(303, '/'));
 app.get('/sw.js', (_req,res) => {
   res.setHeader('Content-Type','application/javascript');
+  res.setHeader('Cache-Control','no-cache');
   res.send(`
 // Only static assets are cached; pages and API calls always go to the network
 // (a page cache could show one user's screen to another on a shared device).
-const CACHE='spool-v5', SHARE='spool-share';
+const CACHE='spool-${BUILD}', SHARE='spool-share';
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!==SHARE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

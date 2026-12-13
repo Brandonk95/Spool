@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-13-cache",
+    "date": "2026-12-13",
+    "items": [
+      "After an update, open pages clear their saved files and reload on their own, so nobody is stuck on an old version. Simple mode waits until it is back on the start screen.",
+      "Settings shows the app version, with a Clear cache and reload button."
+    ]
+  },
+  {
     "id": "2026-12-13-whats-new",
     "date": "2026-12-13",
     "items": [
