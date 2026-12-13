@@ -774,8 +774,11 @@ function loginLinkModal(username) {
         const d = await api.post('/api/users/' + encodeURIComponent(username) + '/login-link');
         $('#ll-body').innerHTML = `<div class="stack" style="align-items:center;text-align:center">
           ${d.qr ? `<div style="width:220px;background:#fff;padding:10px;border-radius:14px;border:1px solid var(--border)">${d.qr}</div><p class="muted" style="font-size:13px">Point ${who}'s phone camera at this code.</p>` : ''}
+          ${d.qrPng ? `<button class="btn btn-secondary" id="ll-download">${icon('download', 'sm')}Download QR code</button>` : ''}
           <div class="row" style="width:100%"><input class="input mono" readonly value="${esc(d.url)}" id="ll-url" style="font-size:12.5px"/><button class="btn btn-secondary" data-action="copy" data-text="${esc(d.url)}">${icon('copy', 'sm')}Copy</button></div>
           <div class="callout" style="text-align:left">${icon('alert')}<div>Anyone with this link can print as ${who}. Send it only to them, e.g. by text message.</div></div></div>`;
+        const dl = $('#ll-download');
+        dl && dl.addEventListener('click', () => downloadSignInCard(u.displayName || u.username, d.qrPng).catch(err => toast(err.message, 'bad')));
         if (S.view === 'users') RENDER.users($('#content')).catch(() => {});
       } catch (err) { toast(err.message, 'bad'); }
     });
@@ -785,6 +788,31 @@ function loginLinkModal(username) {
     try { await api.del('/api/users/' + encodeURIComponent(username) + '/login-link'); m.close(); toast('Sign-in link turned off'); route(); }
     catch (err) { toast(err.message, 'bad'); }
   });
+}
+
+// Saves a printable card with the sign-in QR code, the person's name and how to use it.
+async function downloadSignInCard(name, qrPng) {
+  const img = new Image();
+  await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('Could not make the picture')); img.src = qrPng; });
+  const W = 900, H = 1260, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d'), font = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.fillStyle = '#111111';
+  g.font = `800 56px ${font}`; g.fillText('Sign in to Spool', W / 2, 110);
+  g.font = `500 34px ${font}`; g.fillStyle = '#555555'; g.fillText('for ' + name, W / 2, 162);
+  g.drawImage(img, (W - 640) / 2, 200, 640, 640);
+  g.textAlign = 'left'; g.fillStyle = '#111111'; g.font = `600 32px ${font}`;
+  ['1.  Open the camera on your phone.', '2.  Point it at this code and tap the link.', '3.  Add Spool to your home screen.']
+    .forEach((t, i) => g.fillText(t, 110, 920 + i * 58));
+  g.fillStyle = '#9a4a00'; g.font = `500 26px ${font}`; g.textAlign = 'center';
+  g.fillText('Keep this private: anyone with this code can print as ' + name + '.', W / 2, 1150, W - 80);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'spool-sign-in-' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 // ── Actions (event delegation) ────────────────────────────────────────────────

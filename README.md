@@ -12,7 +12,7 @@ A self-hosted printer dashboard with SNMP toner/status monitoring, print job con
   <img width="30%" alt="Simple mode with three photos ready to print, copies, sides and color" src="docs/screenshots/simple-print.png">
   <img width="30%" alt="Simple mode scan review: Page 1 scanned" src="docs/screenshots/simple-scan.png">
 </p>
-<p align="center"><em>Simple mode on a phone: home, printing several photos, and scanning.</em></p>
+<p align="center"><em>Simple mode on a phone: home with ink levels, printing several photos, and scanning.</em></p>
 
 > Spool was called PrintDash until December 2026. Based on [PrintDash by isuruwa](https://github.com/isuruwa/printdash) (MIT). Screenshots were taken in [demo mode](#demo-mode).
 
@@ -66,7 +66,10 @@ Turn on **Simple mode** for a user (Users → edit → *Simple mode*) and they g
 3. A preview, then copies, pages (all or a range like `1-3, 5`), one or both sides, and color or black & white. Sides and color are remembered for next time.
 4. *"Printing… your pages are coming out"* → *"All done!"*, with a **Stop printing** button in case of a mistake.
 
-Below the buttons, **Ink and paper** shows each cartridge's level. Tapping it opens the printer page: each ink in plain words (*"About half left · about 700 pages"*, *"Getting low"*) with the cartridge to buy, paper levels, and their own waiting prints, each with a **Stop** button (two taps, so nothing is stopped by accident). Other people's prints show only as a count. If the printer is paused (CUPS also pauses a printer by itself when it can't reach it), a **Turn the printer back on** button appears; simple-mode users can turn their own printers back on but can't pause them.
+Below the buttons, **Ink and paper** shows each cartridge's level. Tapping it opens the printer page: each ink in plain words (*"About half left · about 700 pages"*, *"Getting low"*) with the cartridge to buy, paper levels, and their own waiting prints, each with a **Stop** button (two taps, so nothing is stopped by accident). Other people's prints show only as a count.
+
+<p align="center"><img width="300" alt="Simple mode printer page: paused printer with a Turn the printer back on button, ink levels in plain words, paper, and waiting prints with Stop buttons" src="docs/screenshots/simple-printer.png"></p>
+ If the printer is paused (CUPS also pauses a printer by itself when it can't reach it), a **Turn the printer back on** button appears; simple-mode users can turn their own printers back on but can't pause them.
 
 If the printer has a scanner, there's also **Scan a document**: choose color or black & white, scan, check the page, add more pages, then **Done** saves them as one PDF. From there they can **Save or send it** (the phone's share sheet: Files, Mail, Messages…) or **Print a copy**.
 
@@ -76,7 +79,12 @@ No printer setup, queues or user management. Optional per-user settings: a displ
 
 **No passwords:** on the Users page, click **Sign-in link** to get a link and QR code. Scan it with their phone (or open it on their computer) and they stay signed in for a year. Add it to the home screen and it works like an app. Making a new link turns the old one off; devices already signed in stay signed in.
 
-<p align="center"><img width="80%" alt="Sign-in link dialog with a QR code for Mom" src="docs/screenshots/sign-in-link.png"></p>
+The link is shown only once, so **Download QR code** saves it as a printable card with their name and three short steps. Text it to them or print it. Anyone with the card can print as that person, so keep it somewhere private.
+
+<p align="center">
+  <img width="62%" alt="Sign-in link dialog with a QR code for Mom and a Download QR code button" src="docs/screenshots/sign-in-link.png">
+  <img width="30%" alt="Downloaded sign-in card: Sign in to Spool for Mom, QR code and three steps" src="docs/screenshots/sign-in-card.png">
+</p>
 
 Admins can see exactly what a simple-mode user sees at `/simple`.
 

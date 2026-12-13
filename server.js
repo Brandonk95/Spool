@@ -277,8 +277,11 @@ app.post('/api/users/:username/login-link', async (req,res) => {
   saveUsers();
   const url = `${baseUrl(req)}/k/${token}`;
   let qr = '';
+  let qrPng = '';
   try { qr = await QRCode.toString(url, { type:'svg', margin:1, errorCorrectionLevel:'M' }); } catch {}
-  res.json({ok:true, url, qr});
+  // A sharp picture of the code for the downloadable sign-in card.
+  try { qrPng = await QRCode.toDataURL(url, { width:640, margin:2, errorCorrectionLevel:'M' }); } catch {}
+  res.json({ok:true, url, qr, qrPng});
 });
 app.delete('/api/users/:username/login-link', (req,res) => {
   const u = findUser(req.params.username);
