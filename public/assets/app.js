@@ -771,14 +771,33 @@ function loginLinkModal(username) {
   $('#ll-make').addEventListener('click', async e => {
     await withBusy(e.currentTarget, async () => {
       try {
-        const d = await api.post('/api/users/' + encodeURIComponent(username) + '/login-link');
+        const [d, cups] = await Promise.all([api.post('/api/users/' + encodeURIComponent(username) + '/login-link'), loadCups()]);
         $('#ll-body').innerHTML = `<div class="stack" style="align-items:center;text-align:center">
           ${d.qr ? `<div style="width:220px;background:#fff;padding:10px;border-radius:14px;border:1px solid var(--border)">${d.qr}</div><p class="muted" style="font-size:13px">Point ${who}'s phone camera at this code.</p>` : ''}
-          ${d.qrPng ? `<button class="btn btn-secondary" id="ll-download">${icon('download', 'sm')}Download QR code</button>` : ''}
+          ${d.qrPng ? `<div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px">
+            <button class="btn btn-secondary" id="ll-download">${icon('download', 'sm')}Download QR code</button></div>
+            ${cups.length ? `<div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px"><span class="muted" style="font-size:13px;width:100%">Or print it:</span><select class="select" id="ll-printer" aria-label="Printer" style="width:auto;max-width:200px">${cups.map(n => `<option value="${esc(n)}"${queueKey(n) === queueKey(u.simplePrinter || '') ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+            <select class="select" id="ll-size" aria-label="Card size" style="width:auto">${Object.entries(CARD_SIZES).map(([k, [label]]) => `<option value="${k}"${k === 'half' ? ' selected' : ''}>${label}</option>`).join('')}</select>
+            <button class="btn btn-secondary" id="ll-print">${icon('printer', 'sm')}Print card</button></div>` : ''}` : ''}
           <div class="row" style="width:100%"><input class="input mono" readonly value="${esc(d.url)}" id="ll-url" style="font-size:12.5px"/><button class="btn btn-secondary" data-action="copy" data-text="${esc(d.url)}">${icon('copy', 'sm')}Copy</button></div>
           <div class="callout" style="text-align:left">${icon('alert')}<div>Anyone with this link can print as ${who}. Send it only to them, e.g. by text message.</div></div></div>`;
         const dl = $('#ll-download');
         dl && dl.addEventListener('click', () => downloadSignInCard(u.displayName || u.username, d.qrPng).catch(err => toast(err.message, 'bad')));
+        const pr = $('#ll-print');
+        pr && pr.addEventListener('click', async ev => {
+          await withBusy(ev.currentTarget, async () => {
+            try {
+              const name = u.displayName || u.username, printer = $('#ll-printer').value;
+              const fd = new FormData();
+              fd.append('file', new File([await makeSignInPage(name, d.qrPng, $('#ll-size').value)], cardFileName(name).replace(/\.png$/, '.pdf'), { type: 'application/pdf' }));
+              fd.append('printer', printer); fd.append('copies', '1');
+              const r = await fetch('/api/print', { method: 'POST', body: fd });
+              const out = await r.json().catch(() => ({}));
+              if (!r.ok || out.ok === false) throw new Error(out.error || 'Could not print the card');
+              toast('Sign-in card sent to ' + printer);
+            } catch (err) { toast(err.message, 'bad'); }
+          });
+        });
         if (S.view === 'users') RENDER.users($('#content')).catch(() => {});
       } catch (err) { toast(err.message, 'bad'); }
     });
@@ -790,8 +809,8 @@ function loginLinkModal(username) {
   });
 }
 
-// Saves a printable card with the sign-in QR code, the person's name and how to use it.
-async function downloadSignInCard(name, qrPng) {
+// A printable card with the sign-in QR code, the person's name and how to use it (PNG).
+async function makeSignInCardCanvas(name, qrPng) {
   const img = new Image();
   await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('Could not make the picture')); img.src = qrPng; });
   const W = 900, H = 1260, c = document.createElement('canvas');
@@ -807,10 +826,49 @@ async function downloadSignInCard(name, qrPng) {
     .forEach((t, i) => g.fillText(t, 110, 920 + i * 58));
   g.fillStyle = '#9a4a00'; g.font = `500 26px ${font}`; g.textAlign = 'center';
   g.fillText('Keep this private: anyone with this code can print as ' + name + '.', W / 2, 1150, W - 80);
-  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  return c;
+}
+const makeSignInCard = async (name, qrPng) => { const c = await makeSignInCardCanvas(name, qrPng); return new Promise(r => c.toBlob(r, 'image/png')); };
+// Card sizes for printing, by width in inches (the card is 5:7).
+const CARD_SIZES = { full: ['Full page', 7], half: ['Half page (5 × 7 in)', 5], quarter: ['Quarter (3.5 × 4.9 in)', 3.5], pocket: ['Pocket (2.5 × 3.5 in)', 2.5] };
+// A whole Letter page with the card at its real size, so the printer doesn't stretch it to
+// fill the sheet. Smaller cards get a dashed line to cut along.
+async function makeSignInPage(name, qrPng, size) {
+  const card = await makeSignInCardCanvas(name, qrPng), DPI = 150, wIn = (CARD_SIZES[size] || CARD_SIZES.full)[1];
+  const c = document.createElement('canvas'); c.width = 8.5 * DPI; c.height = 11 * DPI;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+  const w = wIn * DPI, h = w * card.height / card.width, x = (c.width - w) / 2, y = 0.75 * DPI;
+  g.drawImage(card, x, y, w, h);
+  if (wIn < 7) { g.setLineDash([14, 10]); g.strokeStyle = '#9a9a9a'; g.lineWidth = 2; g.strokeRect(x - 6, y - 6, w + 12, h + 12); }
+  const jpeg = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92))).arrayBuffer());
+  return pageImagePdf(jpeg, c.width, c.height);
+}
+// A one-page Letter PDF showing a JPEG over the whole page. A PDF prints at its real size;
+// a picture may be scaled to fill the paper.
+function pageImagePdf(jpeg, wPx, hPx) {
+  const enc = new TextEncoder(), parts = [], offs = [];
+  let len = 0;
+  const put = p => { const b = typeof p === 'string' ? enc.encode(p) : p; parts.push(b); len += b.length; };
+  const obj = (n, body) => { offs[n] = len; put(n + ' 0 obj\n'); body(); put('\nendobj\n'); };
+  const content = 'q 612 0 0 792 0 0 cm /Im0 Do Q';
+  put('%PDF-1.4\n');
+  obj(1, () => put('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => put('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+  obj(3, () => put('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>'));
+  obj(4, () => { put(`<< /Type /XObject /Subtype /Image /Width ${wPx} /Height ${hPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`); put(jpeg); put('\nendstream'); });
+  obj(5, () => put(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`));
+  const xref = len;
+  put('xref\n0 6\n0000000000 65535 f \n' + [1, 2, 3, 4, 5].map(n => String(offs[n]).padStart(10, '0') + ' 00000 n \n').join(''));
+  put(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+const cardFileName = name => 'spool-sign-in-' + (String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'card') + '.png';
+async function downloadSignInCard(name, qrPng) {
+  const blob = await makeSignInCard(name, qrPng);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'spool-sign-in-' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png';
+  a.download = cardFileName(name);
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

@@ -79,7 +79,7 @@ No printer setup, queues or user management. Optional per-user settings: a displ
 
 **No passwords:** on the Users page, click **Sign-in link** to get a link and QR code. Scan it with their phone (or open it on their computer) and they stay signed in for a year. Add it to the home screen and it works like an app. Making a new link turns the old one off; devices already signed in stay signed in.
 
-The link is shown only once, so **Download QR code** saves it as a printable card with their name and three short steps. Text it to them or print it. Anyone with the card can print as that person, so keep it somewhere private.
+The link is shown only once, so **Download QR code** saves it as a printable card with their name and three short steps. Text it to them, or use **Print card** to print it on any printer (it picks their own printer first) at full page, half page (5 × 7 in), quarter (3.5 × 4.9 in) or pocket size (2.5 × 3.5 in), with a dashed line to cut along. Anyone with the card can print as that person, so keep it somewhere private.
 
 <p align="center">
   <img width="62%" alt="Sign-in link dialog with a QR code for Mom and a Download QR code button" src="docs/screenshots/sign-in-link.png">
