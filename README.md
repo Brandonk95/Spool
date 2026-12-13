@@ -98,7 +98,7 @@ Admins can see exactly what a simple-mode user sees at `/simple`.
 - SNMP polling of networked printers (Canon, HP, and others)
 - Toner/ink levels per cartridge with low-toner threshold alerts
 - Estimated pages left per cartridge: from the printer if it reports pages, otherwise from the cartridge's rated yield at first, then from how many pages each 1% actually lasts on your printer
-- Which cartridge or toner to buy for each supply (for example HP 67 Black, or HP 67XL for more pages), with a Shop link. Read from the supply name when the printer gives a part number, otherwise looked up from the printer model for common HP and Brother models
+- Which cartridge or toner to buy for each supply (for example HP 67 Black, or HP 67XL for more pages), with a Shop link. Read from the supply name when the printer gives a part number, otherwise looked up from the printer model for common HP and Brother models. You can type your own for any printer in Edit printer
 - Paper tray status and empty tray detection
 - Jam, cover-open, and service alert detection
 - Online/offline state with consecutive-failure debounce (avoids false alarms from transient SNMP timeouts)

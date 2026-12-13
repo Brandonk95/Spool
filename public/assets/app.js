@@ -276,7 +276,7 @@ const PAGES_HOW = {
   rated: "Estimated from the cartridge's rated yield (about 5% of each page covered). Spool switches to your real usage once it has watched the level drop a little.",
 };
 // What to buy for a supply, with a shopping search for it.
-const buyLine = b => b ? `<div class="level-buy">${icon('droplet', 'sm')}<span>Uses <b>${esc(b.part)}</b>${b.alt ? ` <span class="muted" title="High-yield: costs more, prints more pages">or ${esc(b.alt)}</span>` : ''}</span>
+const buyLine = b => b ? `<div class="level-buy">${icon('droplet', 'sm')}<span>Uses <b>${esc(b.part)}</b>${b.custom ? ' <span class="muted" title="Set in Edit printer">(your choice)</span>' : ''}${b.alt ? ` <span class="muted" title="High-yield: costs more, prints more pages">or ${esc(b.alt)}</span>` : ''}</span>
   <a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">Shop</a></div>` : '';
 function levelRows(items, withBuy = false) {
   return `<div class="levels">${items.map(t => {
@@ -711,6 +711,23 @@ RENDER.settings = async c => {
 };
 
 // ── Modals: printer, details, users ─────────────────────────────────────────
+// One box per supply for the cartridge to buy. Empty means "let Spool work it out", and the
+// box shows what that is.
+const KIND_LABELS = { black: 'Black', color: 'Color (tri-color)', cyan: 'Cyan', magenta: 'Magenta', yellow: 'Yellow', drum: 'Drum' };
+function cartridgeRows(p) {
+  const saved = p.parts || {}, rows = new Map();
+  for (const t of p.toners || []) {
+    const key = t.key || '';
+    if (!key || rows.has(key)) continue;
+    rows.set(key, { label: KIND_LABELS[key] || t.name, auto: t.buy ? (t.buy.custom ? t.buy.auto : t.buy.part) : '' });
+  }
+  for (const k of Object.keys(saved)) if (!rows.has(k)) rows.set(k, { label: KIND_LABELS[k] || k, auto: '' });
+  if (!rows.size) for (const k of ['black', 'color']) rows.set(k, { label: KIND_LABELS[k], auto: '' });
+  return `<div class="field"><label>Cartridges to buy <span class="muted" style="font-weight:400">(optional)</span></label>
+    <div class="hint" style="margin:-2px 0 8px">Leave a box empty to use what Spool finds. Type your own, e.g. a brand you prefer; it shows on the Supplies page and in simple mode.</div>
+    <div class="parts-grid">${[...rows].map(([k, r]) => `<label class="part-row"><span>${esc(r.label)}</span>
+      <input class="input" data-part="${esc(k)}" value="${esc(saved[k] || '')}" placeholder="${esc(r.auto || 'e.g. HP 67XL Black')}" maxlength="80"/></label>`).join('')}</div></div>`;
+}
 function printerModal(p, prefill = {}) {
   const v = { brand: 'generic', community: 'public', alertsEnabled: true, ...prefill, ...(p || {}) };
   const brands = [['canon', 'Canon'], ['hp', 'HP'], ['brother', 'Brother'], ['epson', 'Epson'], ['ricoh', 'Ricoh'], ['xerox', 'Xerox'], ['generic', 'Other']];
@@ -725,6 +742,7 @@ function printerModal(p, prefill = {}) {
         <div class="field"><label>SNMP community</label><input class="input" id="pm-community" value="${esc(v.community || 'public')}"/></div>
       </div>
       <div class="field"><label>Location <span class="muted" style="font-weight:400">(optional)</span></label><input class="input" id="pm-location" placeholder="Kitchen, upstairs office…" value="${esc(v.location || '')}"/></div>
+      ${p ? cartridgeRows(p) : ''}
       <div class="toggle-row"><div><div class="t-title">Telegram alerts</div><div class="t-desc">Send alerts for this printer</div></div><label class="switch"><input type="checkbox" id="pm-alerts" ${v.alertsEnabled !== false ? 'checked' : ''}/><span></span></label></div>
       <div class="toggle-row"><div><div class="t-title">${p ? 'Re-create' : 'Create'} print &amp; scan queue</div><div class="t-desc">Sets up driverless printing (IPP Everywhere) and scanning (eSCL). The queue uses the name above.</div></div><label class="switch"><input type="checkbox" id="pm-provision" ${p ? '' : 'checked'}/><span></span></label></div>
     </form>`,
@@ -737,6 +755,7 @@ function printerModal(p, prefill = {}) {
       community: $('#pm-community').value.trim() || 'public', location: $('#pm-location').value.trim(),
       alertsEnabled: $('#pm-alerts').checked, autoProvision: $('#pm-provision').checked,
     };
+    if (p) { body.parts = {}; document.querySelectorAll('[data-part]').forEach(i => { if (i.value.trim()) body.parts[i.dataset.part] = i.value.trim(); }); }
     if (!body.name || !body.ip) return toast('Name and IP address are required', 'bad');
     await withBusy($('#pm-save'), async () => {
       try {

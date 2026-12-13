@@ -666,10 +666,22 @@ function supplyKind(name, color) {
   return color === '#1e293b' ? 'black' : '';
 }
 // Adds buy: { part, alt, url } to each supply: what to ask for, the bigger version, and a
-// shopping search for it.
-function withParts(model, toners) {
+// shopping search for it. overrides ({ black: 'HP 67XL Black', ... }) are what an admin typed
+// in Edit printer; they win over anything Spool works out itself.
+const supplyKey = t => supplyKind(t.name, t.color) || String(t.name||'').trim().toLowerCase().slice(0, 40);
+function withParts(model, toners, overrides) {
   const entry = MODEL_SUPPLIES.find(e => e.m.test(String(model||'')));
   return (toners||[]).map(t => {
+    const key = supplyKey(t), mine = overrides && typeof overrides[key] === 'string' ? overrides[key].trim() : '';
+    const auto = autoPart(t, entry);
+    if (mine) return { ...t, key, buy: { part: mine, alt: '', custom: true, auto: auto ? auto.part : '', url: shopUrl(mine) } };
+    return auto ? { ...t, key, buy: { ...auto, url: shopUrl(auto.part) } } : { ...t, key };
+  });
+}
+const shopUrl = part => 'https://www.google.com/search?tbm=shop&q=' + encodeURIComponent(String(part).replace(/[()]/g, ''));
+// What Spool works out on its own: the part named by the printer, else the model table.
+function autoPart(t, entry) {
+  {
     let part = '', alt = '';
     const own = plainSupply(t.name).part; // e.g. "HP CF230A" or "TN760"
     if (own) {
@@ -678,9 +690,18 @@ function withParts(model, toners) {
     }
     const pick = entry && entry[supplyKind(t.name, t.color)];
     if (pick) { if (!part) part = pick[0]; if (part === pick[0] && pick[1]) alt = pick[1]; }
-    if (!part) return t;
-    return { ...t, buy: { part, alt, url: 'https://www.google.com/search?tbm=shop&q=' + encodeURIComponent(part.replace(/[()]/g, '')) } };
-  });
+    return part ? { part, alt } : null;
+  }
+}
+// Cartridge overrides from Edit printer: a few short labels, empty ones dropped.
+function cleanParts(v) {
+  if (!v || typeof v !== 'object') return undefined;
+  const out = {};
+  for (const [k, val] of Object.entries(v).slice(0, 12)) {
+    const key = String(k).trim().toLowerCase().slice(0, 40), part = String(val || '').trim().slice(0, 80);
+    if (key && part) out[key] = part;
+  }
+  return out;
 }
 
 // Per printer and supply: where the current cartridge started being watched, and the
@@ -920,7 +941,7 @@ async function getPrinterData(printer) {
 
     return {...printer,online:true,status,model:model.substring(0,60),serial,mac,memKB,
       uptime:formatUptime(uptimeSec),uptimeSec,pages,pageHistory:pageHistory[printer.id]||[],
-      console_msg,toners:withParts(model, toners),trays,alerts,lastChecked:new Date().toISOString()};
+      console_msg,toners:withParts(model, toners, printer.parts),trays,alerts,lastChecked:new Date().toISOString()};
   } catch { return {...printer,online:false,status:'Offline',toners:[],trays:[],alerts:[],pages:null,pageHistory:pageHistory[printer.id]||[]}; }
 }
 
@@ -1551,6 +1572,7 @@ app.put('/api/printers/:id', demoLocked, async (req,res) => {
   const idx=PRINTERS.findIndex(p=>p.id===Number(req.params.id));
   if (idx===-1) return res.status(404).json({error:'not found'});
   const {autoProvision, ...rest} = req.body;
+  if ('parts' in rest) rest.parts = cleanParts(rest.parts) || {};
   const before = PRINTERS[idx];
   PRINTERS[idx]={...PRINTERS[idx],...rest,id:PRINTERS[idx].id,alertsEnabled:rest.alertsEnabled!==undefined?rest.alertsEnabled:PRINTERS[idx].alertsEnabled};
   const now = PRINTERS[idx];

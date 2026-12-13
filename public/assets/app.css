@@ -405,3 +405,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .level-buy b { color: var(--text); font-weight: 600; }
 .level-buy a { margin-left: auto; flex: none; font-weight: 600; color: var(--accent); text-decoration: none; }
 .level-buy a:hover { text-decoration: underline; }
+
+/* Cartridge boxes in Edit printer */
+.parts-grid { display: grid; gap: 8px; }
+.part-row { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
+@media (max-width: 520px) { .part-row { grid-template-columns: 1fr; gap: 4px; } }

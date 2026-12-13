@@ -1,5 +1,12 @@
 [
   {
+    "id": "2026-12-13-cartridge-override",
+    "date": "2026-12-13",
+    "items": [
+      "Edit printer has a box for each ink or toner, so you can type the cartridge you buy yourself (for example a brand you prefer). Leave it empty to use what Spool finds."
+    ]
+  },
+  {
     "id": "2026-12-13-photos-copies",
     "date": "2026-12-13",
     "items": [
