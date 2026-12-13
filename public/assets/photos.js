@@ -36,6 +36,11 @@
     return cells;
   }
   const perSheet = key => cellsFor(key).length;
+  // How many prints and sheets a job makes, with the last sheet filled up.
+  const count = (photos, copies, key) => {
+    const per = perSheet(key), sheets = Math.ceil(photos * Math.max(1, copies) / per);
+    return { sheets, prints: sheets * per, extra: sheets * per - photos * Math.max(1, copies) };
+  };
 
   async function decode(file) {
     // createImageBitmap turns phone photos the right way up (EXIF orientation).
@@ -71,6 +76,9 @@
     const cells = cellsFor(key), fill = key !== 'full';
     const list = [];
     for (const f of files) for (let i = 0; i < Math.max(1, copies); i++) list.push(f);
+    // Spots left empty on the last sheet get more copies (taking the photos in turn), so
+    // "2 per sheet" with one photo gives two prints rather than half a blank page.
+    for (let i = 0; list.length % cells.length; i++) list.push(files[i % files.length]);
     const pages = [];
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(PAGE_W * DPI); canvas.height = Math.round(PAGE_H * DPI);
@@ -123,5 +131,5 @@
     return new Blob(parts, { type: 'application/pdf' });
   }
 
-  window.SpoolPhotos = { SIZES, layout, perSheet };
+  window.SpoolPhotos = { SIZES, layout, perSheet, count };
 })();

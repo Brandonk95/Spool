@@ -1309,10 +1309,11 @@ function setPrinterEnabled(name, enabled) {
   });
 }
 function setDefaultPrinter(name) {
+  defaultCache.at = 0; // printer order follows the new default straight away
   return new Promise((resolve,reject) => {
     if (isDemoName(name)) { demo.defaultName = DEMO_PRINTERS.find(x => x.name.toLowerCase() === name.toLowerCase()).name; return resolve(true); }
     demo.defaultName = null;
-    execFile('lpadmin', ['-d', name], (err,stdout,stderr) => err ? reject(new Error(stderr||err.message)) : resolve(true));
+    execFile('lpadmin', ['-d', name], (err,stdout,stderr) => { defaultCache.at = 0; err ? reject(new Error(stderr||err.message)) : resolve(true); });
   });
 }
 function getCupsPrinterDetail() {
@@ -1539,20 +1540,31 @@ function triggerScan(deviceId, source, username) {
 app.use(express.json());
 
 // Printers CRUD
-app.get('/api/printers', (req,res) => {
+// Every page lists printers in one order: the default printer first, then the rest as added.
+// The default comes from CUPS (lpstat), remembered for 30 seconds.
+let defaultCache = { at: 0, name: '' };
+async function defaultPrinterName() {
+  if (Date.now() - defaultCache.at < 30000) return defaultCache.name;
+  const name = (await getCupsPrinterDetail()).defaultPrinter || '';
+  defaultCache = { at: Date.now(), name };
+  return name;
+}
+const defaultFirst = (list, def, nameOf = p => p.name) => {
+  if (!def) return list;
+  const i = list.findIndex(p => sameQueue(nameOf(p), def));
+  return i > 0 ? [list[i], ...list.slice(0, i), ...list.slice(i + 1)] : list;
+};
+async function printersFor(req) {
   const allowed = allowedPrinterObjs(req.user);
   const c = liveCache();
-  if (!allowed) return res.json(c);
-  const ids = new Set(allowed.map(p=>p.id));
-  res.json({ ...c, data: (c.data||[]).filter(p=>ids.has(p.id)) });
-});
+  let data = c.data || [];
+  if (allowed) { const ids = new Set(allowed.map(p=>p.id)); data = data.filter(p=>ids.has(p.id)); }
+  return { ...c, data: defaultFirst(data, await defaultPrinterName()) };
+}
+app.get('/api/printers', async (req,res) => res.json(await printersFor(req)));
 app.get('/api/printers/refresh', async (req,res) => {
   await refreshAll();
-  const allowed = allowedPrinterObjs(req.user);
-  const c = liveCache();
-  if (!allowed) return res.json(c);
-  const ids = new Set(allowed.map(p=>p.id));
-  res.json({ ...c, data: (c.data||[]).filter(p=>ids.has(p.id)) });
+  res.json(await printersFor(req));
 });
 app.post('/api/printers', async (req,res) => {
   const {name,ip,brand,location,community,autoProvision}=req.body;
@@ -1606,7 +1618,7 @@ app.get('/api/cups/printers', async (req,res) => {
   }
   // The default printer, when this person may use it, so print screens can start on it.
   const def = (await getCupsPrinterDetail()).defaultPrinter || '';
-  res.json({printers:list, defaultPrinter: list.find(n => sameQueue(n, def)) || ''});
+  res.json({printers:defaultFirst(list, def, n => n), defaultPrinter: list.find(n => sameQueue(n, def)) || ''});
 });
 app.get('/api/cups/jobs', async (req,res) => {
   let jobs = await getJobStatus();
@@ -1870,7 +1882,7 @@ app.get('/api/simple/status', async (req,res) => {
   res.json({
     name: req.user.displayName || req.user.username,
     officeSupported: !!SOFFICE,
-    printers: list.map(p => ({ name: p.name, label: prettyName(p.name), isDefault: p.name === detail.defaultPrinter,
+    printers: defaultFirst(list, detail.defaultPrinter).map(p => ({ name: p.name, label: prettyName(p.name), isDefault: p.name === detail.defaultPrinter,
       ...describePrinter(p.name, p.state), supplies: simpleSupplies(p.name) })),
     jobs: mine.map(j => ({ id: j.id, title: jobTitles.get(j.id) || 'Your print', status: j.status, printer: j.printer })),
     othersWaiting: waiting.length - mine.length,

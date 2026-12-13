@@ -408,8 +408,6 @@ RENDER.supplies = async c => {
   setHeader('supplies', refreshBtn());
   await loadPrinters();
   const P = S.printers.filter(p => p.online && (p.toners || []).length);
-  const minPct = p => Math.min(...p.toners.filter(t => !t.unknown).map(t => t.pct), 101);
-  P.sort((a, b) => minPct(a) - minPct(b));
   const offline = S.printers.filter(p => !p.online);
   c.innerHTML = (P.length ? `<div class="printer-grid">${P.map(p => `
     <div class="card card-pad">
@@ -448,7 +446,7 @@ RENDER.print = async (c, params) => {
       <div class="field" id="po-pages-field"><label for="po-pages">Pages</label><input class="input" id="po-pages" placeholder="All pages, or e.g. 1-3, 5" autocomplete="off"/></div>
       <div class="field" id="po-photo-field" hidden><label for="po-photo">Photo size</label>
         <select class="select" id="po-photo">${Object.entries(window.SpoolPhotos ? SpoolPhotos.SIZES : {}).map(([k, s]) => `<option value="${k}"${k === (localStorage.getItem('pd-photo-size') || 'full') ? ' selected' : ''}>${esc(s.label)} · ${SpoolPhotos.perSheet(k)} per sheet</option>`).join('')}</select>
-        <div class="muted" style="font-size:12.5px;margin-top:6px">Printed at real size on Letter paper. Smaller sizes are cropped to fill, with light lines to cut along; copies share a sheet.</div></div>
+        <div class="muted" style="font-size:12.5px;margin-top:6px">Printed at real size on Letter paper. Smaller sizes are cropped to fill, with light lines to cut along. Copies share a sheet, and any empty spots are filled with extra copies.</div></div>
       <div class="field"><label>Sides</label>
         <div class="segmented" data-seg="duplex"><button class="on" data-val="none">One-sided</button><button data-val="long">Two-sided</button><button data-val="short" title="Flip on short edge">Flip short</button></div></div>
       <div class="field"><label>Color</label>

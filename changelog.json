@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-13-photo-fill-order",
+    "date": "2026-12-13",
+    "items": [
+      "Photo sizes with more than one per sheet now fill the sheet: one 4x6 photo prints twice, a wallet photo six times, instead of leaving blank space.",
+      "Printers are listed in the same order on every page, with the default printer first.",
+      "In simple mode, admins get a small \"Dashboard\" button instead of the banner across the top."
+    ]
+  },
+  {
     "id": "2026-12-13-phone-view-2",
     "date": "2026-12-13",
     "items": [

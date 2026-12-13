@@ -219,9 +219,11 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 .link-btn { background: none; border: 0; padding: 10px 12px; font: 600 .9rem var(--font); color: #5f5f5f; text-decoration: underline; cursor: pointer; min-height: 44px; }
 /* Keeps the Print button on screen even when the printer list pushes it down. */
 .sticky-go { position: sticky; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 5; padding-top: 10px; background: linear-gradient(to bottom, rgba(247,245,240,0), var(--bg) 30%); }
-.preview-bar { background: #1f2937; color: #fff; font: 600 15px var(--font); padding: 10px 16px; display: none; align-items: center; justify-content: center; gap: 12px; }
-.preview-bar a { color: #c7d2fe; }
-.preview-bar .swap-btn { color: #1f2937; background: #c7d2fe; padding: 6px 12px; border-radius: 999px; text-decoration: none; white-space: nowrap; }
+/* Small switch to the dashboard, for admins only (not a banner) */
+.preview-bar { display: none; justify-content: flex-end; padding: max(12px, env(safe-area-inset-top)) 20px 0; max-width: 660px; margin: 0 auto 0; }
+body.has-swap main { padding-top: 8px; }
+.preview-bar .swap-btn { display: inline-flex; align-items: center; gap: 6px; font: 600 14px var(--font); color: var(--text-2); background: transparent; border: 1px solid var(--border, #d6d3cc); padding: 6px 12px; border-radius: 999px; text-decoration: none; white-space: nowrap; }
+.preview-bar .swap-btn:hover, .preview-bar .swap-btn:focus-visible { color: var(--text, #111); border-color: currentColor; }
 .view-ask { position: fixed; inset: 0; z-index: 50; background: rgba(20,20,20,.55); display: grid; place-items: center; padding: 20px; }
 .view-ask[hidden] { display: none; }
 .view-ask-card { width: min(420px, 100%); background: var(--bg); border-radius: 24px; padding: 24px 20px; display: flex; flex-direction: column; gap: 12px; }
@@ -237,7 +239,7 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 </style>
 </head>
 <body>
-<div class="preview-bar" id="preview-bar"><span id="preview-text">You're previewing simple mode.</span> <a href="/" id="preview-back" class="swap-btn">Switch to dashboard</a></div>
+<div class="preview-bar" id="preview-bar"><a href="/" id="preview-back" class="swap-btn" title="Open the full dashboard">Dashboard <span aria-hidden="true">›</span></a></div>
 <div class="view-ask" id="view-ask" hidden role="dialog" aria-modal="true" aria-labelledby="view-ask-title">
   <div class="view-ask-card">
     <h2 id="view-ask-title">Simple mode or the dashboard?</h2>
@@ -793,9 +795,9 @@ function renderPhotoBox() {
   $('photo-box').style.display = photos ? '' : 'none';
   $('sides-box').style.display = allPhotos ? 'none' : '';
   if (!photos) return;
-  const per = window.SpoolPhotos ? SpoolPhotos.perSheet(st.opts.photo) : 1;
-  const sheets = Math.ceil(photos * st.copies / per);
-  $('sheets-tip').textContent = (photos * st.copies) + (photos * st.copies === 1 ? ' photo' : ' photos') + ' on ' + sheets + (sheets === 1 ? ' sheet of paper.' : ' sheets of paper.')
+  const c = window.SpoolPhotos ? SpoolPhotos.count(photos, st.copies, st.opts.photo) : { sheets: photos * st.copies, prints: photos * st.copies, extra: 0 };
+  $('sheets-tip').textContent = 'Prints ' + c.prints + (c.prints === 1 ? ' photo' : ' photos') + ' on ' + c.sheets + (c.sheets === 1 ? ' sheet of paper' : ' sheets of paper')
+    + (c.extra ? ', with ' + (c.extra === 1 ? 'an extra copy' : c.extra + ' extra copies') + ' to fill the sheet.' : '.')
     + (st.opts.photo === 'full' ? '' : ' Cut along the light grey lines.');
 }
 async function loadCaps() {
@@ -864,7 +866,7 @@ function watchAway() {
     if (away) askView();
   });
 }
-$('ask-simple').addEventListener('click', () => { localStorage.setItem('pd-admin-view', 'simple'); $('preview-text').textContent = 'Simple mode.'; $('view-ask').hidden = true; });
+$('ask-simple').addEventListener('click', () => { localStorage.setItem('pd-admin-view', 'simple'); $('view-ask').hidden = true; });
 $('ask-dash').addEventListener('click', () => { localStorage.setItem('pd-admin-view', 'dashboard'); markActive(); location.href = '/'; });
 $('stay-btn').addEventListener('click', goHome);
 $('signout-yes').addEventListener('click', async () => {
@@ -1140,9 +1142,7 @@ $('install-yes').addEventListener('click', async () => {
   try {
     st.me = await api('GET', '/api/me');
     if (!st.me.simpleMode) {
-      $('preview-bar').style.display = 'flex';
-      // An admin who chose simple mode on this phone: it's their view now, not a preview.
-      if (localStorage.getItem('pd-admin-view') === 'simple') $('preview-text').textContent = 'Simple mode.';
+      $('preview-bar').style.display = 'flex'; document.body.classList.add('has-swap');
       // Admins on a phone are asked again after 10 minutes away (same as the dashboard).
       if (st.me.role === 'admin' && isPhone()) {
         const away = awayTooLong();
