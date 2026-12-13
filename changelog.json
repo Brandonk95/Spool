@@ -1,0 +1,27 @@
+[
+  {
+    "id": "2026-12-13-whats-new",
+    "date": "2026-12-13",
+    "items": [
+      "This card: a short summary of what changed, shown once after each update."
+    ]
+  },
+  {
+    "id": "2026-12-13-print-options",
+    "date": "2026-12-13",
+    "items": [
+      "Print choices a printer can't do (two-sided, color) are greyed out, here and in simple mode.",
+      "New print quality choice: Draft, Normal or Best.",
+      "The Print page starts on your default printer.",
+      "Fixed the Scans page sometimes appearing over Print or Print queue."
+    ]
+  },
+  {
+    "id": "2026-12-12-sign-in-cards",
+    "date": "2026-12-12",
+    "items": [
+      "Sign-in links can be downloaded or printed as a QR card, in four sizes.",
+      "Simple mode shows ink, paper and waiting prints, and can turn a paused printer back on."
+    ]
+  }
+]

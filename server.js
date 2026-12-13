@@ -1530,6 +1530,13 @@ app.post('/api/print', upload.single('file'), async (req,res) => {
   }
 });
 
+// What changed in recent updates, in plain words (changelog.json, newest first).
+app.get('/api/changelog', (req,res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({error:'Forbidden'});
+  try { res.json({entries: JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8')).slice(0, 10)}); }
+  catch { res.json({entries: []}); }
+});
+
 app.get('/api/print/options', async (req,res) => {
   const name = String(req.query.printer || '');
   if (!name || !isPrinterNameAllowed(req.user, name)) return res.status(403).json({error:"You can't use this printer"});

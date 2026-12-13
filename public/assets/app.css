@@ -389,3 +389,12 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .demo-banner > span { flex: 1; min-width: 200px; }
 .demo-banner .btn { margin-left: auto; }
 @media (max-width: 860px) { .demo-banner { margin: 0 16px 4px; } }
+
+/* What's new card (admins, once after an update) */
+.whats-new { position: fixed; right: 20px; bottom: 20px; z-index: 150; width: min(340px, calc(100vw - 40px)); padding: 14px 16px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg); font-size: 13px; animation: pop .25s cubic-bezier(.2,.8,.2,1); }
+.whats-new .wn-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px 0 0; }
+.whats-new .wn-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--text); }
+.whats-new .wn-title svg { color: var(--accent); }
+.whats-new .wn-date { color: var(--text-3, var(--text-2)); font-size: 12px; margin-top: 2px; }
+.whats-new ul { margin: 10px 0 0; padding-left: 18px; color: var(--text-2); display: flex; flex-direction: column; gap: 5px; line-height: 1.4; }
+.whats-new .wn-more { margin-top: 8px; color: var(--text-2); font-size: 12px; }

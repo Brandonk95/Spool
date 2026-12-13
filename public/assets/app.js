@@ -1052,6 +1052,7 @@ async function init() {
   window.addEventListener('hashchange', route);
   await route();
   if (isAdmin() && S.view !== 'overview') loadPrinters().catch(() => {}); // fill the alerts badge
+  if (isAdmin()) showWhatsNew().catch(() => {});
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   let deferred = null;
@@ -1059,5 +1060,28 @@ async function init() {
   ib.innerHTML = icon('phone') + '<span>Install app</span>';
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; ib.style.display = ''; });
   ib.addEventListener('click', async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; ib.style.display = 'none'; });
+}
+// After an update, a small card in the corner sums up what changed since this browser last
+// saw it (changelog.json). Shown once; closing it marks everything as seen.
+async function showWhatsNew() {
+  const { entries = [] } = await api.get('/api/changelog');
+  if (!entries.length) return;
+  const seen = localStorage.getItem('pd-seen-update'), latest = entries[0].id;
+  if (seen === latest) return;
+  const at = entries.findIndex(e => e.id === seen);
+  // First visit (or an entry we no longer list): everything from the latest day.
+  const fresh = at > 0 ? entries.slice(0, at) : entries.filter(e => e.date === entries[0].date);
+  const items = fresh.flatMap(e => e.items || []);
+  const shown = items.slice(0, 5), more = items.length - shown.length;
+  const card = document.createElement('aside');
+  card.className = 'whats-new';
+  card.setAttribute('aria-label', "What's new");
+  card.innerHTML = `<div class="wn-head"><div class="wn-title">${icon('info', 'sm')}What's new in Spool</div>
+      <button class="icon-btn" id="wn-close" aria-label="Close">${icon('x', 'sm')}</button></div>
+    <div class="wn-date">Updated ${esc(new Date(entries[0].date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }))}</div>
+    <ul>${shown.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+    ${more > 0 ? `<div class="wn-more">and ${more} more ${more === 1 ? 'change' : 'changes'}</div>` : ''}`;
+  document.body.appendChild(card);
+  $('#wn-close').addEventListener('click', () => { localStorage.setItem('pd-seen-update', latest); card.remove(); });
 }
 init().catch(e => { $('#content').innerHTML = emptyState('alertCircle', 'Could not load Spool', esc(e.message)); });

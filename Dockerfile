@@ -30,7 +30,7 @@ RUN cp -a /etc/cups /etc/cups.default \
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY server.js ./
+COPY server.js changelog.json ./
 COPY public ./public
 COPY demo ./demo
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
