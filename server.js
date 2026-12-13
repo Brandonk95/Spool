@@ -95,11 +95,16 @@ function allowedPrinterObjs(user) {
   if (!Array.isArray(user.printerAccess) || user.printerAccess.length === 0) return null;
   return allPrinters().filter(p => user.printerAccess.includes(p.id));
 }
+// CUPS queue names can't contain spaces, "/" or "#". A printer called "HP LaserJet" gets the
+// queue "HP-LaserJet", and printers and queues are matched through this so both spellings agree.
+const queueNameFor = n => String(n||'').trim().replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 127) || 'Printer';
+const sameQueue = (a, b) => queueNameFor(a).toLowerCase() === queueNameFor(b).toLowerCase();
+const queueKey = n => queueNameFor(n).toLowerCase();
 function isPrinterNameAllowed(user, name) {
   const allowed = allowedPrinterObjs(user);
   if (!allowed) return true; // unrestricted
   if (!name) return false;
-  return allowed.some(p => p.name.toLowerCase() === String(name).toLowerCase());
+  return allowed.some(p => sameQueue(p.name, name));
 }
 function parseCookies(req) {
   const out = {};
@@ -755,7 +760,7 @@ const AIRSCAN_CONF = process.env.AIRSCAN_CONF || '/etc/sane.d/airscan.conf';
 
 function provisionCupsPrinter(name, ip) {
   return new Promise(resolve => {
-    execFile('lpadmin', ['-p', name, '-E', '-v', `ipp://${ip}/ipp/print`, '-m', 'everywhere'], (err, stdout, stderr) => {
+    execFile('lpadmin', ['-p', queueNameFor(name), '-E', '-v', `ipp://${ip}/ipp/print`, '-m', 'everywhere'], (err, stdout, stderr) => {
       if (err) return resolve({ok:false, error:(stderr||err.message||'').trim() || 'lpadmin failed'});
       resolve({ok:true});
     });
@@ -832,7 +837,7 @@ function renameQueueRefs(oldName, newName) {
   const o = oldName.toLowerCase();
   let changed = false;
   USERS.forEach(u => {
-    if (u.simplePrinter && u.simplePrinter.toLowerCase() === o) { if (newName) u.simplePrinter = newName; else delete u.simplePrinter; changed = true; }
+    if (u.simplePrinter && sameQueue(u.simplePrinter, oldName)) { if (newName) u.simplePrinter = newName; else delete u.simplePrinter; changed = true; }
   });
   if (changed) saveUsers();
   for (const [id, user] of [...jobOwners]) {
@@ -842,27 +847,28 @@ function renameQueueRefs(oldName, newName) {
 // After a printer's IP or name changes: point its queue at the new address, and for a new
 // name move the queue (driver, waiting jobs, paused state, default) to a queue of that name.
 async function syncCupsQueue(before, now) {
-  const q = (await queueUris())[String(before.name).toLowerCase()];
+  const q = (await queueUris())[queueKey(before.name)];
   if (!q) return null;
   // Only rewrite the address part of the URI, keeping its scheme and path.
   const uri = before.ip !== now.ip && before.ip && q.uri.includes(before.ip) ? q.uri.split(before.ip).join(now.ip) : q.uri;
-  if (String(before.name).toLowerCase() === String(now.name).toLowerCase())
+  const newQ = queueNameFor(now.name);
+  if (q.name.toLowerCase() === newQ.toLowerCase())
     return uri === q.uri ? null : runCmd('lpadmin', ['-p', q.name, '-v', uri]);
   const detail = await getCupsPrinterDetail();
   const old = (detail.printers || []).find(p => p.name.toLowerCase() === q.name.toLowerCase());
   const ppd = '/etc/cups/ppd/' + q.name + '.ppd';
-  const made = await runCmd('lpadmin', ['-p', now.name, '-E', '-v', uri, ...(fs.existsSync(ppd) ? ['-P', ppd] : ['-m', 'raw'])]);
+  const made = await runCmd('lpadmin', ['-p', newQ, '-E', '-v', uri, ...(fs.existsSync(ppd) ? ['-P', ppd] : ['-m', 'raw'])]);
   if (!made.ok) return made;
-  await runCmd('lpmove', [q.name, now.name]);
-  if (old && /disabled/i.test(old.state)) await runCmd('cupsdisable', [now.name]);
-  if (detail.defaultPrinter && detail.defaultPrinter.toLowerCase() === q.name.toLowerCase()) await runCmd('lpadmin', ['-d', now.name]);
+  await runCmd('lpmove', [q.name, newQ]);
+  if (old && /disabled/i.test(old.state)) await runCmd('cupsdisable', [newQ]);
+  if (detail.defaultPrinter && detail.defaultPrinter.toLowerCase() === q.name.toLowerCase()) await runCmd('lpadmin', ['-d', newQ]);
   await runCmd('lpadmin', ['-x', q.name]);
-  renameQueueRefs(q.name, now.name);
+  renameQueueRefs(q.name, newQ);
   return made;
 }
 // Deleting a printer removes its queue (cancelling anything still waiting on it).
 async function removeCupsQueue(name) {
-  const q = (await queueUris())[String(name).toLowerCase()];
+  const q = (await queueUris())[queueKey(name)];
   if (!q) return null;
   const r = await runCmd('lpadmin', ['-x', q.name]);
   if (r.ok) renameQueueRefs(q.name, null);
@@ -1305,8 +1311,8 @@ app.get('/api/cups/printers', async (req,res) => {
   let list = await listCupsPrinters();
   const allowed = allowedPrinterObjs(req.user);
   if (allowed) {
-    const names = new Set(allowed.map(p=>p.name.toLowerCase()));
-    list = list.filter(name => names.has(String(name).toLowerCase()));
+    const names = new Set(allowed.map(p=>queueKey(p.name)));
+    list = list.filter(name => names.has(queueKey(name)));
   }
   res.json({printers:list});
 });
@@ -1314,8 +1320,8 @@ app.get('/api/cups/jobs', async (req,res) => {
   let jobs = await getJobStatus();
   const allowed = allowedPrinterObjs(req.user);
   if (allowed) {
-    const names = new Set(allowed.map(p=>p.name.toLowerCase()));
-    jobs = jobs.filter(j => names.has(String(j.printer).toLowerCase()));
+    const names = new Set(allowed.map(p=>queueKey(p.name)));
+    jobs = jobs.filter(j => names.has(queueKey(j.printer)));
   }
   jobs = await annotateJobStatuses(jobs);
   res.json({jobs});
@@ -1445,8 +1451,8 @@ app.get('/api/cups/jobs/history', async (req,res) => {
   let jobs = await getCompletedJobs();
   const allowed = allowedPrinterObjs(req.user);
   if (allowed) {
-    const names = new Set(allowed.map(p=>p.name.toLowerCase()));
-    jobs = jobs.filter(j => names.has(String(j.printer).toLowerCase()));
+    const names = new Set(allowed.map(p=>queueKey(p.name)));
+    jobs = jobs.filter(j => names.has(queueKey(j.printer)));
   }
   res.json({jobs});
 });
@@ -1482,7 +1488,7 @@ function describePrinter(queueName, cupsState) {
   return d;
 }
 function describeQueue(queueName, cupsState) {
-  const snmpP = (liveCache().data||[]).find(p => p.name.toLowerCase() === queueName.toLowerCase());
+  const snmpP = (liveCache().data||[]).find(p => sameQueue(p.name, queueName));
   const st = String(cupsState||'').toLowerCase();
   const out = (level, title, hint) => ({ level, title, hint: hint||'' });
   if (st.includes('disabled')) return out('bad', 'The printer is paused', 'Ask the person who set it up to turn it back on.');
@@ -1507,13 +1513,13 @@ app.get('/api/simple/status', async (req,res) => {
   let list = detail.printers || [];
   const allowed = allowedPrinterObjs(req.user);
   if (allowed) {
-    const names = new Set(allowed.map(p=>p.name.toLowerCase()));
-    list = list.filter(p => names.has(p.name.toLowerCase()));
+    const names = new Set(allowed.map(p=>queueKey(p.name)));
+    list = list.filter(p => names.has(queueKey(p.name)));
   }
   const pref = req.user.simplePrinter || '';
   // A preferred printer, if set and still available, is the only one shown.
-  if (pref && list.some(p => p.name.toLowerCase() === pref.toLowerCase()))
-    list = list.filter(p => p.name.toLowerCase() === pref.toLowerCase());
+  if (pref && list.some(p => sameQueue(p.name, pref)))
+    list = list.filter(p => sameQueue(p.name, pref));
   res.json({
     name: req.user.displayName || req.user.username,
     officeSupported: !!SOFFICE,
@@ -1535,7 +1541,7 @@ async function pickScanner(user) {
   let devices = await listScanDevices(false);
   const allowed = allowedPrinterObjs(user);
   if (allowed) devices = devices.filter(d => deviceMatchesAllowed(d.id, allowed));
-  const pref = user.simplePrinter && allPrinters().find(p => p.name.toLowerCase() === user.simplePrinter.toLowerCase());
+  const pref = user.simplePrinter && allPrinters().find(p => sameQueue(p.name, user.simplePrinter));
   return (pref && pref.ip && devices.find(d => d.id.includes(pref.ip))) || devices[0] || null;
 }
 app.get('/api/simple/scanner', async (req,res) => {

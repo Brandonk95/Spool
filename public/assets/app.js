@@ -372,10 +372,12 @@ RENDER.supplies = async c => {
 
 // Print ------------------------------------------------------------------------
 const printState = { file: null, poll: null };
+// Same rule as the server: "HP LaserJet" prints to the queue "HP-LaserJet".
+const queueKey = n => String(n || '').trim().replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
 RENDER.print = async (c, params) => {
   await loadCups();
   const pre = params.get('printer') || '';
-  const opts = S.cups.map(n => `<option value="${esc(n)}"${n.toLowerCase() === pre.toLowerCase() ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  const opts = S.cups.map(n => `<option value="${esc(n)}"${queueKey(n) === queueKey(pre) ? ' selected' : ''}>${esc(n)}</option>`).join('');
   printState.file = null;
   c.innerHTML = `<div class="print-layout">
     <div class="stack">
