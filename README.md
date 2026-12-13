@@ -87,6 +87,7 @@ Admins can see exactly what a simple-mode user sees at `/simple`.
 ### Printer Monitoring
 - SNMP polling of networked printers (Canon, HP, and others)
 - Toner/ink levels per cartridge with low-toner threshold alerts
+- Estimated pages left per cartridge: from the printer if it reports pages, otherwise from the cartridge's rated yield at first, then from how many pages each 1% actually lasts on your printer
 - Paper tray status and empty tray detection
 - Jam, cover-open, and service alert detection
 - Online/offline state with consecutive-failure debounce (avoids false alarms from transient SNMP timeouts)

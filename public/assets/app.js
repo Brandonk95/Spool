@@ -230,12 +230,18 @@ function emptyState(ic, title, text = '', action = '', compact = false) {
 const refreshBtn = (label = 'Refresh') => `<button class="btn btn-secondary" data-action="refresh" data-busy="Refreshing">${icon('refresh', 'sm')}<span class="hide-sm">${label}</span></button>`;
 
 // ── Printer card pieces ──────────────────────────────────────────────────────
+// What an estimated "pages left" is based on, shown when hovering over it.
+const PAGES_HOW = {
+  printer: 'Pages left, as reported by the printer',
+  usage: 'Estimated from how many pages each 1% has lasted on this printer',
+  rated: "Estimated from the cartridge's rated yield (about 5% of each page covered). Spool switches to your real usage once it has watched the level drop a little.",
+};
 function levelRows(items) {
   return `<div class="levels">${items.map(t => {
     const low = !t.unknown && t.pct < 20;
     return `<div class="level-row">
       <div class="level-name">${t.color ? `<span class="swatch" style="background:${esc(t.color)}"></span>` : ''}${esc(t.name)}</div>
-      <div class="level-pct${low ? ' low' : ''}">${t.unknown ? 'OK' : t.pct + '%'}</div>
+      <div class="level-pct${low ? ' low' : ''}">${t.pagesLeft ? `<span class="level-pages" title="${PAGES_HOW[t.pagesSource] || ''}">≈${fmtNum(t.pagesLeft)} pages · </span>` : ''}${t.unknown ? 'OK' : t.pct + '%'}</div>
       <div class="bar${low ? ' low' : ''}"><span style="width:${t.unknown ? 100 : t.pct}%;background:${t.barColor || esc(t.color || 'var(--accent)')}"></span></div>
     </div>`;
   }).join('')}</div>`;
@@ -340,7 +346,7 @@ RENDER.alerts = async c => {
   S.printers.forEach(p => {
     if (!p.online && !p.snmpError) items.push({ p, sev: 'Critical', desc: 'Printer is offline' });
     (p.alerts || []).forEach(a => items.push({ p, sev: a.severity, desc: a.desc }));
-    (p.toners || []).filter(t => !t.unknown && t.pct < 20).forEach(t => items.push({ p, sev: 'Warning', desc: `${t.name} is low (${t.pct}%)` }));
+    (p.toners || []).filter(t => !t.unknown && t.pct < 20).forEach(t => items.push({ p, sev: 'Warning', desc: `${t.name} is low (${t.pct}%${t.pagesLeft ? `, about ${fmtNum(t.pagesLeft)} pages left` : ''})` }));
   });
   const order = { Critical: 0, Warning: 1 };
   items.sort((a, b) => (order[a.sev] ?? 2) - (order[b.sev] ?? 2));

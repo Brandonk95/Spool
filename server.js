@@ -372,6 +372,7 @@ const demoJobLine = j => ({ id: j.id, printer: j.printer, jobNum: String(j.num),
   submitted: demoTime(j.at), raw: '', demo: true, demoStatus: j.state });
 // Same style as the dates CUPS gives for real jobs, e.g. "Thu Dec 10 19:23:13 2026".
 const demoTime = t => { const d = new Date(t); return d.toDateString().slice(0, 10) + ' ' + d.toTimeString().slice(0, 8) + ' ' + d.getFullYear(); };
+const demoPagesLeft = ({ y, ...t }) => ({ ...t, pagesLeft: roughPages(t.pct / 100 * y), pagesSource: 'rated' });
 // Printer status in the same shape getPrinterData() returns for a real printer.
 function demoData(p) {
   demoTick();
@@ -385,9 +386,9 @@ function demoData(p) {
     uptime: formatUptime(Math.floor((Date.now() - demo.started) / 1000) + 3*86400), uptimeSec: 3*86400,
     pages, pageHistory: hist, console_msg: busy ? 'Printing' : 'Ready',
     toners: laser
-      ? [ { name:'Black Toner', pct:64, color:'#1e293b' }, { name:'Drum Unit', pct:81, color:'#f97316' } ]
-      : [ { name:'Black Ink', pct:72, color:'#1e293b' }, { name:'Cyan Ink', pct:55, color:'#0ea5e9' },
-          { name:'Magenta Ink', pct:38, color:'#d946ef' }, { name:'Yellow Ink', pct:9, color:'#eab308' } ],
+      ? [ { name:'Black Toner', pct:64, color:'#1e293b', y:3000 }, { name:'Drum Unit', pct:81, color:'#f97316', y:12000 } ].map(demoPagesLeft)
+      : [ { name:'Black Ink', pct:72, color:'#1e293b', y:600 }, { name:'Cyan Ink', pct:55, color:'#0ea5e9', y:400 },
+          { name:'Magenta Ink', pct:38, color:'#d946ef', y:400 }, { name:'Yellow Ink', pct:9, color:'#eab308', y:400 } ].map(demoPagesLeft),
     trays: laser
       ? [ { name:'Tray 1', capacity:250, level:175, pct:70, unsupported:false, status:'Available' },
           { name:'Manual feed', capacity:-2, level:-2, pct:null, unsupported:true, status:'Available' } ]
@@ -532,7 +533,7 @@ async function checkAlerts(newP, oldP) {
         if (!permanentAlerted.has(key)) {
           permanentAlerted.add(key);
           saveAlertState();
-          await sendTelegram(`🟡 ${tag} — <b>${esc(tn.name)}</b> low: ${tn.pct}%`);
+          await sendTelegram(`🟡 ${tag} — <b>${esc(tn.name)}</b> low: ${tn.pct}%${tn.pagesLeft ? ` (about ${tn.pagesLeft.toLocaleString('en-US')} pages left)` : ''}`);
         }
         // flag already set → cartridge still low, stay silent
       } else {
@@ -585,6 +586,59 @@ function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')
 // ── Page history ───────────────────────────────────────────────────────────────
 const pageHistory = {};
 
+// ── Pages left ─────────────────────────────────────────────────────────────────
+// Most printers report ink and toner only as a percentage, so pages left is estimated:
+//  1. "printer": the printer reports its supply in pages, so that number is used as is.
+//  2. "usage": Spool has watched the supply drop at least 5 points and knows how many
+//     pages each 1% really lasts with the way this household prints.
+//  3. "rated": the cartridge's rated yield (ISO pages at about 5% coverage), for part
+//     numbers in this list. Real pages vary with how much of each page is covered.
+const RATED_YIELDS = {
+  CF230A:1600, CF230X:3500, CF232A:23000, CF217A:1600, CF219A:12000, CF226A:3100, CF226X:9000,
+  CF258A:3000, CF258X:10000, CF259A:3000, CF259X:10000, CF283A:1500, CF283X:2200, CE285A:1600,
+  CE278A:2100, CF248A:1000, CF244A:1000, W1105A:1000, W1106A:1000, CF500A:1400, CF501A:1300,
+  CF502A:1300, CF503A:1300, CF410A:2300, CF410X:6500,
+  TN760:3000, TN730:1200, DR730:12000, TN660:2600, TN630:1200, DR630:12000, TN450:2600, TN420:1200, DR420:12000,
+};
+const ratedYield = name => {
+  for (const tok of String(name||'').toUpperCase().split(/[^A-Z0-9-]+/)) {
+    const y = RATED_YIELDS[tok.replace(/-/g, '')];
+    if (y) return y;
+  }
+  return null;
+};
+// Per printer and supply: where the current cartridge started being watched, and the
+// learned pages per 1%. Kept across restarts; a jump up in level means a new cartridge.
+const SUPPLY_USAGE_FILE = dataPath('supply-usage.json');
+let supplyUsage = {};
+try { supplyUsage = JSON.parse(fs.readFileSync(SUPPLY_USAGE_FILE, 'utf8')) || {}; } catch {}
+let supplyUsageDirty = false;
+setInterval(() => { if (supplyUsageDirty) { supplyUsageDirty = false; try { writeJson(SUPPLY_USAGE_FILE, supplyUsage); } catch {} } }, 60000).unref();
+function learnUsage(printerId, supply, pct, pages) {
+  const all = supplyUsage[printerId] || (supplyUsage[printerId] = {});
+  let r = all[supply];
+  if (!r) { all[supply] = { startPct: pct, startPages: pages, lastPct: pct }; supplyUsageDirty = true; return null; }
+  if (pct > r.lastPct + 5 || pages < r.startPages) {
+    // New cartridge (or the counter was reset): start watching again, keep what was learned.
+    Object.assign(r, { startPct: pct, startPages: pages }); supplyUsageDirty = true;
+  } else if (r.startPct - pct >= 5 && pages > r.startPages) {
+    const rate = (pages - r.startPages) / (r.startPct - pct);
+    if (rate !== r.rate) { r.rate = rate; supplyUsageDirty = true; }
+  }
+  if (r.lastPct !== pct) { r.lastPct = pct; supplyUsageDirty = true; }
+  return r.rate || null;
+}
+const roughPages = n => n < 100 ? Math.max(10, Math.round(n / 10) * 10) : n < 1000 ? Math.round(n / 50) * 50 : Math.round(n / 100) * 100;
+function pagesLeftFor(printerId, t, pages, raw) {
+  if (t.unknown) return {};
+  if (raw && (raw.unit === 7 || raw.unit === 8) && raw.max > 100 && raw.cur >= 0) return { pagesLeft: roughPages(raw.cur), pagesSource: 'printer' };
+  const rate = pages != null ? learnUsage(printerId, t.name, t.pct, pages) : null;
+  if (rate) return { pagesLeft: roughPages(t.pct * rate), pagesSource: 'usage' };
+  const y = ratedYield(t.name);
+  if (y) return { pagesLeft: roughPages(t.pct / 100 * y), pagesSource: 'rated' };
+  return {};
+}
+
 // ── SNMP OIDs ─────────────────────────────────────────────────────────────────
 const OID = {
   sysDescr:'1.3.6.1.2.1.1.1.0', sysUpTime:'1.3.6.1.2.1.1.3.0',
@@ -594,7 +648,7 @@ const OID = {
   deviceErrors:'1.3.6.1.2.1.25.3.2.1.6.1', printerStatus:'1.3.6.1.2.1.25.3.5.1.1.1',
   serialNumber:'1.3.6.1.2.1.43.5.1.1.17.1', pageCount:'1.3.6.1.2.1.43.10.2.1.4.1.1',
   tonerName:'1.3.6.1.2.1.43.11.1.1.6.1', tonerMax:'1.3.6.1.2.1.43.11.1.1.8.1',
-  tonerCurrent:'1.3.6.1.2.1.43.11.1.1.9.1', colorant:'1.3.6.1.2.1.43.12.1.1.4.1',
+  tonerCurrent:'1.3.6.1.2.1.43.11.1.1.9.1', tonerUnit:'1.3.6.1.2.1.43.11.1.1.7.1', colorant:'1.3.6.1.2.1.43.12.1.1.4.1',
   consoleDisplay:'1.3.6.1.2.1.43.16.5.1.2.1.1', alertTable:'1.3.6.1.2.1.43.18.1.1',
   trayName:'1.3.6.1.2.1.43.8.2.1.13.1', trayCapacity:'1.3.6.1.2.1.43.8.2.1.9.1',
   trayLevel:'1.3.6.1.2.1.43.8.2.1.10.1', trayStatus:'1.3.6.1.2.1.43.8.2.1.11.1',
@@ -679,12 +733,12 @@ async function getPrinterData(printer) {
     const console_msg = bufToStr(basic[OID.consoleDisplay]);
     const memKB  = basic[OID.memSize] ? Number(basic[OID.memSize]) : null;
 
-    const [nameW,maxW,curW,colorW,trayNW,trayCW,trayLW,traySW,alertW] = await Promise.all([
+    const [nameW,maxW,curW,colorW,trayNW,trayCW,trayLW,traySW,alertW,unitW] = await Promise.all([
       snmpWalk(ip,community,OID.tonerName), snmpWalk(ip,community,OID.tonerMax),
       snmpWalk(ip,community,OID.tonerCurrent), snmpWalk(ip,community,OID.colorant),
       snmpWalk(ip,community,OID.trayName), snmpWalk(ip,community,OID.trayCapacity),
       snmpWalk(ip,community,OID.trayLevel), snmpWalk(ip,community,OID.trayStatus),
-      snmpWalk(ip,community,OID.alertTable),
+      snmpWalk(ip,community,OID.alertTable), snmpWalk(ip,community,OID.tonerUnit),
     ]);
 
     const toners = nameW.map((n,i) => {
@@ -700,7 +754,8 @@ async function getPrinterData(printer) {
       else if (nl.includes('magenta')||nl.includes(' m ')||nl.includes('mg')) color='#d946ef';
       else if (nl.includes('yellow')||nl.includes(' y ')||nl.includes('yl')) color='#eab308';
       else if (nl.includes('fuser')||nl.includes('drum')||nl.includes('kit')||nl.includes('waste')) color='#f97316';
-      return {name,pct:pct===-1?100:pct,color,unknown:pct===-1};
+      const t = {name,pct:pct===-1?100:pct,color,unknown:pct===-1};
+      return {...t, ...pagesLeftFor(printer.id, t, pages, { unit: unitW[i] ? Number(unitW[i].value) : null, max, cur })};
     });
 
     const trays = trayNW.map((t,i) => {
@@ -1503,8 +1558,11 @@ function describeQueue(queueName, cupsState) {
   if (has(/(toner|ink|cartridge|supply).*(empty|replace|out)|marker supply empty/i))
     return out('bad', 'The printer is out of ink', 'The ink or toner needs replacing.');
   if (st.includes('printing') || (snmpP && snmpP.status === 'Printing')) return out('busy', 'The printer is busy printing', '');
-  const low = snmpP && (snmpP.toners||[]).some(t => !t.unknown && t.pct < ((SETTINGS.telegram&&SETTINGS.telegram.tonerThreshold)||20));
-  if (low) return out('ok', 'The printer is ready', 'Ink is getting low, but you can still print.');
+  const lowOnes = snmpP ? (snmpP.toners||[]).filter(t => !t.unknown && t.pct < ((SETTINGS.telegram&&SETTINGS.telegram.tonerThreshold)||20)) : [];
+  if (lowOnes.length) {
+    const left = Math.min(...lowOnes.map(t => t.pagesLeft || Infinity));
+    return out('ok', 'The printer is ready', 'Ink is getting low, but you can still print.' + (isFinite(left) ? ` About ${left.toLocaleString('en-US')} pages left.` : ''));
+  }
   return out('ok', 'The printer is ready', '');
 }
 const prettyName = n => String(n).replace(/[_-]+/g,' ').replace(/\s+/g,' ').trim();
