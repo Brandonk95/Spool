@@ -169,7 +169,7 @@ async function loadPrinters(refresh = false) {
   renderNav();
 }
 async function loadCups() {
-  try { S.cups = (await api.get('/api/cups/printers')).printers || []; } catch { S.cups = []; }
+  try { const d = await api.get('/api/cups/printers'); S.cups = d.printers || []; S.cupsDefault = d.defaultPrinter || ''; } catch { S.cups = []; S.cupsDefault = ''; }
   return S.cups;
 }
 
@@ -382,7 +382,8 @@ const printState = { file: null, poll: null };
 const queueKey = n => String(n || '').trim().replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
 RENDER.print = async (c, params) => {
   await loadCups();
-  const pre = params.get('printer') || '';
+  // A printer picked elsewhere (e.g. a card's Print button) wins; otherwise the default printer.
+  const pre = params.get('printer') || S.cupsDefault || '';
   const opts = S.cups.map(n => `<option value="${esc(n)}"${queueKey(n) === queueKey(pre) ? ' selected' : ''}>${esc(n)}</option>`).join('');
   printState.file = null;
   c.innerHTML = `<div class="print-layout">
@@ -776,7 +777,7 @@ function loginLinkModal(username) {
           ${d.qr ? `<div style="width:220px;background:#fff;padding:10px;border-radius:14px;border:1px solid var(--border)">${d.qr}</div><p class="muted" style="font-size:13px">Point ${who}'s phone camera at this code.</p>` : ''}
           ${d.qrPng ? `<div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px">
             <button class="btn btn-secondary" id="ll-download">${icon('download', 'sm')}Download QR code</button></div>
-            ${cups.length ? `<div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px"><span class="muted" style="font-size:13px;width:100%">Or print it:</span><select class="select" id="ll-printer" aria-label="Printer" style="width:auto;max-width:200px">${cups.map(n => `<option value="${esc(n)}"${queueKey(n) === queueKey(u.simplePrinter || '') ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+            ${cups.length ? `<div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px"><span class="muted" style="font-size:13px;width:100%">Or print it:</span><select class="select" id="ll-printer" aria-label="Printer" style="width:auto;max-width:200px">${cups.map(n => `<option value="${esc(n)}"${queueKey(n) === queueKey(u.simplePrinter || S.cupsDefault || '') ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
             <select class="select" id="ll-size" aria-label="Card size" style="width:auto">${Object.entries(CARD_SIZES).map(([k, [label]]) => `<option value="${k}"${k === 'half' ? ' selected' : ''}>${label}</option>`).join('')}</select>
             <button class="btn btn-secondary" id="ll-print">${icon('printer', 'sm')}Print card</button></div>` : ''}` : ''}
           <div class="row" style="width:100%"><input class="input mono" readonly value="${esc(d.url)}" id="ll-url" style="font-size:12.5px"/><button class="btn btn-secondary" data-action="copy" data-text="${esc(d.url)}">${icon('copy', 'sm')}Copy</button></div>

@@ -1437,7 +1437,9 @@ app.get('/api/cups/printers', async (req,res) => {
     const names = new Set(allowed.map(p=>queueKey(p.name)));
     list = list.filter(name => names.has(queueKey(name)));
   }
-  res.json({printers:list});
+  // The default printer, when this person may use it, so print screens can start on it.
+  const def = (await getCupsPrinterDetail()).defaultPrinter || '';
+  res.json({printers:list, defaultPrinter: list.find(n => sameQueue(n, def)) || ''});
 });
 app.get('/api/cups/jobs', async (req,res) => {
   let jobs = await getJobStatus();
