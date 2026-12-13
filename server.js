@@ -723,6 +723,50 @@ function pingHost(ip) {
   });
 }
 
+// Ink and toner levels over IPP (marker-names/levels/colors), using ipptool from CUPS.
+const IPP_MARKERS_TEST = path.join(os.tmpdir(), 'spool-markers.test');
+try { fs.writeFileSync(IPP_MARKERS_TEST, `{ OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR keyword requested-attributes marker-names,marker-levels,marker-colors,marker-types
+  STATUS successful-ok
+  DISPLAY marker-names
+  DISPLAY marker-levels
+  DISPLAY marker-colors
+  DISPLAY marker-types
+}`); } catch {}
+const markerColor = (hex, type, name) => {
+  const cols = String(hex||'').match(/#[0-9a-f]{6}/gi) || [];
+  if (cols.length > 1) return `linear-gradient(90deg,${cols.join(',')})`; // e.g. a tri-color cartridge
+  if (cols.length === 1) return cols[0].toLowerCase() === '#000000' ? '#1e293b' : cols[0];
+  return /opc|drum|fuser|waste/i.test(type + ' ' + name) ? '#f97316' : '#64748b';
+};
+// Asked at most every 5 minutes per printer: a printer that doesn't answer IPP is slow to time out.
+const ippMarkerCache = {};
+function ippMarkers(ip) {
+  const c = ippMarkerCache[ip];
+  if (c && Date.now() - c.at < 5 * 60e3) return c.p;
+  const p = readIppMarkers(ip);
+  ippMarkerCache[ip] = { at: Date.now(), p };
+  return p;
+}
+function readIppMarkers(ip) {
+  return new Promise(resolve => execFile('ipptool', ['-T', '8', '-t', `ipp://${ip}/ipp/print`, IPP_MARKERS_TEST], { timeout: 12000 }, (_e, out) => {
+    const a = {};
+    String(out||'').split('\n').forEach(l => { const m = l.match(/^\s*(marker-[a-z]+) \([^)]*\) = (.*)$/); if (m) a[m[1]] = m[2]; });
+    if (!a['marker-levels']) return resolve(null);
+    const levels = a['marker-levels'].split(',').map(Number);
+    const split = v => { const p = String(v||'').split(','); return p.length === levels.length ? p : levels.map(() => ''); };
+    const names = split(a['marker-names']), colors = split(a['marker-colors']), types = split(a['marker-types']);
+    resolve(levels.map((lv, i) => {
+      const some = lv === -3, levelUnknown = !some && lv < 0;
+      return { name: names[i] || `Supply ${i+1}`, pct: some ? 100 : levelUnknown ? 0 : Math.min(100, lv),
+        color: markerColor(colors[i], types[i], names[i]), unknown: some || levelUnknown, ...(levelUnknown ? { levelUnknown: true } : {}) };
+    }));
+  }));
+}
 async function getPrinterData(printer) {
   const {ip,community} = printer;
   try {
@@ -754,11 +798,13 @@ async function getPrinterData(printer) {
       snmpWalk(ip,community,OID.alertTable), snmpWalk(ip,community,OID.tonerUnit),
     ]);
 
-    const toners = nameW.map((n,i) => {
+    let toners = nameW.map((n,i) => {
       let name = bufToStr(n.value)||`Supply ${i+1}`;
       const max = maxW[i]?Number(maxW[i].value):100;
       const cur = curW[i]?Number(curW[i].value):0;
-      const pct = max>0 ? Math.max(0,Math.round((cur/max)*100)) : (cur===-3?-1:0);
+      // Negative levels are codes, not amounts: -3 "some left", -2 "unknown", -1 "other".
+      const some = cur === -3, levelUnknown = !some && (cur < 0 || max <= 0);
+      const pct = some || levelUnknown ? -1 : Math.min(100, Math.max(0, Math.round((cur/max)*100)));
       const colorStr = colorW[i] ? bufToStr(colorW[i].value)||'' : '';
       const nl=(name+colorStr).toLowerCase();
       let color='#64748b';
@@ -767,9 +813,15 @@ async function getPrinterData(printer) {
       else if (nl.includes('magenta')||nl.includes(' m ')||nl.includes('mg')) color='#d946ef';
       else if (nl.includes('yellow')||nl.includes(' y ')||nl.includes('yl')) color='#eab308';
       else if (nl.includes('fuser')||nl.includes('drum')||nl.includes('kit')||nl.includes('waste')) color='#f97316';
-      const t = {name,pct:pct===-1?100:pct,color,unknown:pct===-1};
-      return {...t, ...pagesLeftFor(printer.id, t, pages, { unit: unitW[i] ? Number(unitW[i].value) : null, max, cur })};
+      return {name,pct:pct===-1?(levelUnknown?0:100):pct,color,unknown:pct===-1,...(levelUnknown?{levelUnknown:true}:{}),
+        raw:{ unit: unitW[i] ? Number(unitW[i].value) : null, max, cur }};
     });
+    // Many inkjets can't give levels over SNMP but do over IPP (how phones and Macs show ink).
+    if (!toners.length || toners.some(t => t.levelUnknown)) {
+      const ipp = await ippMarkers(ip);
+      if (ipp && ipp.some(m => !m.levelUnknown)) toners = ipp;
+    }
+    toners = toners.map(({ raw, ...t }) => ({ ...t, ...pagesLeftFor(printer.id, t, pages, raw) }));
 
     const trays = trayNW.map((t,i) => {
       const name=bufToStr(t.value)||`Tray ${i+1}`;

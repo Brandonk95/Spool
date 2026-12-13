@@ -241,8 +241,8 @@ function levelRows(items) {
     const low = !t.unknown && t.pct < 20;
     return `<div class="level-row">
       <div class="level-name">${t.color ? `<span class="swatch" style="background:${esc(t.color)}"></span>` : ''}${esc(t.name)}</div>
-      <div class="level-pct${low ? ' low' : ''}">${t.pagesLeft ? `<span class="level-pages" title="${PAGES_HOW[t.pagesSource] || ''}">≈${fmtNum(t.pagesLeft)} pages · </span>` : ''}${t.unknown ? 'OK' : t.pct + '%'}</div>
-      <div class="bar${low ? ' low' : ''}"><span style="width:${t.unknown ? 100 : t.pct}%;background:${t.barColor || esc(t.color || 'var(--accent)')}"></span></div>
+      <div class="level-pct${low ? ' low' : ''}">${t.pagesLeft ? `<span class="level-pages" title="${PAGES_HOW[t.pagesSource] || ''}">≈${fmtNum(t.pagesLeft)} pages · </span>` : ''}${t.levelUnknown ? '<span class="muted" title="The printer doesn\'t report this level. Non-HP or refilled cartridges often can\'t be read.">Unknown</span>' : t.unknown ? 'OK' : t.pct + '%'}</div>
+      <div class="bar${low ? ' low' : ''}"><span style="width:${t.levelUnknown ? 0 : t.unknown ? 100 : t.pct}%;background:${t.barColor || esc(t.color || 'var(--accent)')}"></span></div>
     </div>`;
   }).join('')}</div>`;
 }
