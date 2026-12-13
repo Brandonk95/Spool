@@ -1,7 +1,7 @@
 {
   "name": "spool",
   "version": "5.0.0",
-  "description": "Self-hosted printer dashboard with a simple print mode, Docker/CasaOS support and Telegram alerts",
+  "description": "Self-hosted printer dashboard with a simple print mode, Docker/CasaOS support and Telegram and email alerts",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -10,6 +10,7 @@
     "express": "^4.18.2",
     "multer": "^1.4.5-lts.1",
     "net-snmp": "^3.11.1",
+    "nodemailer": "^6.10.1",
     "qrcode": "^1.5.4"
   },
   "engines": {

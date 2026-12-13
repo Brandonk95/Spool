@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-13-email-alerts",
+    "date": "2026-12-13",
+    "items": [
+      "Email alerts: set up a mail server in Settings → Email, then add addresses to each printer in Edit printer. Each person only gets emails about that printer.",
+      "Choose per printer which alerts are emailed: low ink, out of paper, jams and errors, offline. Low-ink emails say which cartridge to buy.",
+      "Changes in Edit printer now show straight away, instead of after the next check."
+    ]
+  },
+  {
     "id": "2026-12-13-tools-stuck-help",
     "date": "2026-12-13",
     "items": [

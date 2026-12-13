@@ -5,7 +5,7 @@
   <img alt="Spool overview: two printers with their ink, toner and paper levels" src="docs/screenshots/dashboard-light.png">
 </picture>
 
-A self-hosted printer dashboard with SNMP toner/status monitoring, print job control, network scanning and Telegram alerts — plus a **simple mode**: a focused print screen for family members who just want to print without the admin dashboard. Runs as a single Node.js process or a single Docker container (CasaOS-ready).
+A self-hosted printer dashboard with SNMP toner/status monitoring, print job control, network scanning, Telegram and email alerts — plus a **simple mode**: a focused print screen for family members who just want to print without the admin dashboard. Runs as a single Node.js process or a single Docker container (CasaOS-ready).
 
 <p align="center">
   <img width="30%" alt="Simple mode home screen: Hello, Mom! The printer is ready" src="docs/screenshots/simple-home.png">
@@ -100,6 +100,7 @@ Admins can see exactly what a simple-mode user sees at `/simple`.
 - Estimated pages left per cartridge: from the printer if it reports pages, otherwise from the cartridge's rated yield at first, then from how many pages each 1% actually lasts on your printer
 - Which cartridge or toner to buy for each supply (for example HP 67 Black, or HP 67XL for more pages), with a Shop link. Read from the supply name when the printer gives a part number, otherwise looked up from the printer model for common HP and Brother models. You can type your own for any printer in Edit printer
 - Printer tools in Details → Tools: print a test page (colour bars, grey scale, fine lines, small text), clean the print heads when the printer accepts the command, and a link to the printer's own web page
+- Email alerts through your own SMTP server (Settings → Email), with recipients set per printer: for example, your dad gets low-ink and out-of-paper emails for his printer only. Each printer picks which alerts it emails (low ink, paper, jams and errors, offline), and low-ink emails say which cartridge to buy
 - Stuck prints are cancelled automatically after a set time (3 hours by default, Settings → Stuck prints), and whoever sent them sees a note the next time they open Spool
 - Paper tray status and empty tray detection
 - Jam, cover-open, and service alert detection

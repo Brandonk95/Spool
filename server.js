@@ -1,5 +1,6 @@
 'use strict';
 const express = require('express');
+const nodemailer = require('nodemailer');
 const snmp    = require('net-snmp');
 const multer  = require('multer');
 const QRCode  = require('qrcode');
@@ -341,6 +342,8 @@ const DEFAULT_SETTINGS = {
   telegram: { enabled:false, botToken:'', chatId:'', alertToner:true, tonerThreshold:20,
               alertOffline:true, alertJams:true, alertTrayEmpty:true, cooldownMinutes:240 },
   network: { scanSubnet:'' },
+  // Outgoing email (SMTP). Who gets which alerts is set on each printer.
+  email: { host:'', port:587, security:'starttls', user:'', pass:'', from:'' },
   stuckJobHours: 3, // prints waiting longer than this are cancelled (0 = never)
 };
 function loadSettings() {
@@ -496,6 +499,27 @@ function saveAlertState() {
   } catch(e) { console.error('Failed to save alert state:', e.message); }
 }
 
+// ── Email (SMTP) ──────────────────────────────────────────────────────────────
+const emailReady = () => !!(SETTINGS.email && SETTINGS.email.host);
+async function sendEmail(to, subject, text) {
+  const e = SETTINGS.email || {};
+  if (!emailReady()) return { ok:false, error:'Email is not set up. Add an SMTP server in Settings.' };
+  if (!to || !to.length) return { ok:false, error:'No address to send to' };
+  const port = Number(e.port) || (e.security === 'ssl' ? 465 : 587);
+  const tr = nodemailer.createTransport({ host:e.host, port, secure:e.security === 'ssl', requireTLS:e.security === 'starttls', ignoreTLS:e.security === 'none',
+    auth: e.user ? { user:e.user, pass:e.pass } : undefined, connectionTimeout:15000, greetingTimeout:15000, socketTimeout:20000 });
+  try {
+    await tr.sendMail({ from: e.from || e.user, to: to.join(', '), subject, text });
+    return { ok:true };
+  } catch (err) { console.warn('[email]', err.message); return { ok:false, error: err.message }; }
+}
+// "dad@example.com, mom@example.com" -> a clean list (at most 10).
+const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+const cleanEmails = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(/[\s,;]+/)).map(x => String(x).trim().toLowerCase()).filter(x => EMAIL_RE.test(x)))].slice(0, 10);
+const EMAIL_KINDS = { toner:true, tray:true, jams:true, offline:false }; // defaults for a printer's email alerts
+const cleanEmailAlerts = v => Object.fromEntries(Object.keys(EMAIL_KINDS).map(k => [k, v && typeof v[k] === 'boolean' ? v[k] : EMAIL_KINDS[k]]));
+const mailFooter = p => `\n\n- Spool\nYou get these emails because your address is set for ${p.name} in Spool. Ask whoever runs Spool to change it.`;
+
 function shouldSend(key) {
   const cd = (SETTINGS.telegram.cooldownMinutes||240)*60*1000;
   const now = Date.now();
@@ -507,8 +531,21 @@ function shouldSend(key) {
 
 async function checkAlerts(newP, oldP) {
   const t = SETTINGS.telegram;
-  if (!t.enabled || !t.botToken || !t.chatId) return;
-  if (newP.alertsEnabled === false) return; // per-printer alerts disabled
+  // Each alert goes to Telegram (global switches, and this printer's Telegram switch) and to
+  // the email addresses set on this printer (with this printer's own choice of alerts).
+  const tg = !!(t.enabled && t.botToken && t.chatId) && newP.alertsEnabled !== false;
+  const conf = PRINTERS.find(x => x.id === newP.id) || newP;
+  const mailTo = emailReady() && Array.isArray(conf.emailTo) ? conf.emailTo : [];
+  const ea = cleanEmailAlerts(conf.emailAlerts);
+  const TG = { offline:'alertOffline', toner:'alertToner', tray:'alertTrayEmpty', jams:'alertJams' };
+  const by = kind => ({ tg: tg && t[TG[kind]] !== false, mail: mailTo.length > 0 && ea[kind] });
+  const on = kind => { const w = by(kind); return w.tg || w.mail; };
+  if (!['offline', 'toner', 'tray', 'jams'].some(on)) return;
+  const send = async (kind, tgText, subject, body) => {
+    const w = by(kind);
+    if (w.tg) await sendTelegram(tgText);
+    if (w.mail) await sendEmail(mailTo, subject, body + mailFooter(newP));
+  };
   const tag = `<b>${esc(newP.name)}</b> (${newP.ip})`;
 
   // ── Offline / online detection ───────────────────────────────────────────────
@@ -518,7 +555,7 @@ async function checkAlerts(newP, oldP) {
   //     Ping also fails → printer is genuinely off → send 🔴 once, set offlineAlertSent
   //     Ping succeeds  → SNMP glitch only, printer is reachable → reset streak, stay silent
   //   SNMP succeeds again → if offlineAlertSent, send 🟢 and clear flag
-  if (t.alertOffline) {
+  if (on('offline')) {
     if (newP.online === false) {
       offlineStreak[newP.id] = (offlineStreak[newP.id] || 0) + 1;
       if (offlineStreak[newP.id] === OFFLINE_CONFIRM && !offlineAlertSent[newP.id]) {
@@ -528,7 +565,8 @@ async function checkAlerts(newP, oldP) {
           // Ping also fails → printer is genuinely offline
           offlineAlertSent[newP.id] = true;
           saveAlertState();
-          await sendTelegram(`🔴 ${tag} went OFFLINE`);
+          await send('offline', `🔴 ${tag} went OFFLINE`, `${newP.name} is offline`,
+            `Spool can't reach ${newP.name} (${newP.ip}). It may be turned off, asleep for a long time, or disconnected from Wi-Fi.`);
         } else {
           // Ping succeeded → SNMP is flaky but printer is reachable, reset silently
           offlineStreak[newP.id] = 0;
@@ -542,7 +580,7 @@ async function checkAlerts(newP, oldP) {
         offlineAlertSent[newP.id] = false;
         offlineStreak[newP.id] = 0;
         saveAlertState();
-        await sendTelegram(`🟢 ${tag} is back ONLINE`);
+        await send('offline', `🟢 ${tag} is back ONLINE`, `${newP.name} is back online`, `${newP.name} is reachable again.`);
       } else {
         offlineStreak[newP.id] = 0;
       }
@@ -554,7 +592,7 @@ async function checkAlerts(newP, oldP) {
   // or two polls during warm-up or partial SNMP walks. Without debouncing, that single
   // above-threshold reading clears the permanentAlerted flag, and the next poll re-alerts.
   // Fix: require TONER_RECOVER_CONFIRM consecutive above-threshold readings before clearing.
-  if (t.alertToner && newP.online && newP.toners) {
+  if (on('toner') && newP.online && newP.toners) {
     for (const tn of newP.toners) {
       if (tn.unknown) continue;
       const key = `${newP.id}:toner:${tn.name}`;
@@ -564,7 +602,12 @@ async function checkAlerts(newP, oldP) {
         if (!permanentAlerted.has(key)) {
           permanentAlerted.add(key);
           saveAlertState();
-          await sendTelegram(`🟡 ${tag} — <b>${esc(tn.name)}</b> low: ${tn.pct}%${tn.pagesLeft ? ` (about ${tn.pagesLeft.toLocaleString('en-US')} pages left)` : ''}`);
+          const left = tn.pagesLeft ? ` (about ${tn.pagesLeft.toLocaleString('en-US')} pages left)` : '';
+          const what = plainSupply(tn.name).name;
+          const buy = tn.buy ? `\n\nTo buy: ${tn.buy.part}${tn.buy.alt ? ` (or ${tn.buy.alt} for more pages)` : ''}\n${tn.buy.url}` : '';
+          await send('toner', `🟡 ${tag} — <b>${esc(tn.name)}</b> low: ${tn.pct}%${left}`,
+            `${newP.name}: ${what.toLowerCase()} is low (${tn.pct}%)`,
+            `${what} in ${newP.name} is at ${tn.pct}%${left}. Time to get a new one.${buy}`);
         }
         // flag already set → cartridge still low, stay silent
       } else {
@@ -585,7 +628,7 @@ async function checkAlerts(newP, oldP) {
   }
 
   // ── Tray empty — ONE alert per tray, resets when paper is loaded ────────────
-  if (t.alertTrayEmpty && newP.online && newP.trays) {
+  if (on('tray') && newP.online && newP.trays) {
     for (const tr of newP.trays) {
       if (tr.unsupported || tr.pct === null) continue; // skip if firmware doesn't report tray levels
       const key = `${newP.id}:tray:${tr.name}`;
@@ -593,7 +636,8 @@ async function checkAlerts(newP, oldP) {
         if (!permanentAlerted.has(key)) {
           permanentAlerted.add(key);
           saveAlertState();
-          await sendTelegram(`📄 ${tag} — <b>${esc(tr.name)}</b> is empty`);
+          await send('tray', `📄 ${tag} — <b>${esc(tr.name)}</b> is empty`, `${newP.name} is out of paper`,
+            `${tr.name} in ${newP.name} is empty. Put more paper in to keep printing.`);
         }
       } else {
         if (permanentAlerted.delete(key)) saveAlertState();
@@ -602,12 +646,13 @@ async function checkAlerts(newP, oldP) {
   }
 
   // ── Jams / cover open / service — alert on new events, cooldown after ───────
-  if (t.alertJams && newP.online && newP.alerts && newP.alerts.length) {
+  if (on('jams') && newP.online && newP.alerts && newP.alerts.length) {
     const oldDescs = new Set((oldP && oldP.alerts || []).map(a => a.desc));
     for (const a of newP.alerts) {
       if (!oldDescs.has(a.desc)) {
         const key = `${newP.id}:alert:${a.desc}`;
-        if (shouldSend(key)) await sendTelegram(`⚠️ ${tag} — ${esc(a.severity)}: ${esc(a.desc)}`);
+        if (shouldSend(key)) await send('jams', `⚠️ ${tag} — ${esc(a.severity)}: ${esc(a.desc)}`, `${newP.name}: ${a.desc}`,
+          `${newP.name} reports: ${a.desc} (${String(a.severity || '').toLowerCase()}).`);
       }
     }
   }
@@ -1561,6 +1606,8 @@ async function printersFor(req) {
   const c = liveCache();
   let data = c.data || [];
   if (allowed) { const ids = new Set(allowed.map(p=>p.id)); data = data.filter(p=>ids.has(p.id)); }
+  // Alert email addresses are for admins only.
+  if (req.user.role !== 'admin') data = data.map(({ emailTo, emailAlerts, ...p }) => p);
   return { ...c, data: defaultFirst(data, await defaultPrinterName()) };
 }
 app.get('/api/printers', async (req,res) => res.json(await printersFor(req)));
@@ -1569,10 +1616,11 @@ app.get('/api/printers/refresh', async (req,res) => {
   res.json(await printersFor(req));
 });
 app.post('/api/printers', async (req,res) => {
-  const {name,ip,brand,location,community,autoProvision}=req.body;
+  const {name,ip,brand,location,community,autoProvision,emailTo,emailAlerts}=req.body;
   if (!name||!ip) return res.status(400).json({error:'name and ip required'});
   const id=Date.now();
-  PRINTERS.push({id,name,ip,brand:brand||'generic',location:location||'',community:community||'public'});
+  PRINTERS.push({id,name,ip,brand:brand||'generic',location:location||'',community:community||'public',
+    ...(emailTo !== undefined ? { emailTo: cleanEmails(emailTo), emailAlerts: cleanEmailAlerts(emailAlerts) } : {})});
   savePrinters(); refreshAll();
   if (autoProvision) {
     const provision = await autoProvisionPrinter(name, ip);
@@ -1587,9 +1635,13 @@ app.put('/api/printers/:id', demoLocked, async (req,res) => {
   if (idx===-1) return res.status(404).json({error:'not found'});
   const {autoProvision, ...rest} = req.body;
   if ('parts' in rest) rest.parts = cleanParts(rest.parts) || {};
+  if ('emailTo' in rest) rest.emailTo = cleanEmails(rest.emailTo);
+  if ('emailAlerts' in rest) rest.emailAlerts = cleanEmailAlerts(rest.emailAlerts);
   const before = PRINTERS[idx];
   PRINTERS[idx]={...PRINTERS[idx],...rest,id:PRINTERS[idx].id,alertsEnabled:rest.alertsEnabled!==undefined?rest.alertsEnabled:PRINTERS[idx].alertsEnabled};
   const now = PRINTERS[idx];
+  // Show the saved settings right away, before the next poll finishes (else reopening Edit shows the old ones).
+  { const ci = cache.data.findIndex(x => x.id === PRINTERS[idx].id); if (ci >= 0) cache.data[ci] = { ...cache.data[ci], ...PRINTERS[idx] }; }
   savePrinters(); refreshAll();
   const queue = await syncCupsQueue(before, now);
   if (queue && !queue.ok) console.warn('Could not update the print queue for ' + now.name + ': ' + queue.error);
@@ -1740,20 +1792,33 @@ app.get('/api/samba-config', (_req,res) => {
 });
 
 // Settings + Telegram
-app.get('/api/settings', (_req,res) => res.json(SETTINGS));
+// The SMTP password is never sent back to the page; saving with it blank keeps the old one.
+const publicSettings = () => ({ ...SETTINGS, email: { ...DEFAULT_SETTINGS.email, ...(SETTINGS.email||{}), pass:'', hasPass: !!(SETTINGS.email && SETTINGS.email.pass) } });
+app.get('/api/settings', (_req,res) => res.json(publicSettings()));
 app.post('/api/settings', (req,res) => {
+  const em = req.body.email ? { ...req.body.email } : null;
+  if (em) { delete em.hasPass; if (!em.pass) delete em.pass; if (em.clearPass) { em.pass = ''; } delete em.clearPass;
+    if ('port' in em) em.port = Number(em.port) || 587;
+    if ('security' in em && !['starttls','ssl','none'].includes(em.security)) em.security = 'starttls'; }
   SETTINGS = {...SETTINGS, ...req.body,
     telegram:{...SETTINGS.telegram, ...(req.body.telegram||{})},
-    network:{...SETTINGS.network, ...(req.body.network||{})}};
+    network:{...SETTINGS.network, ...(req.body.network||{})},
+    email:{...DEFAULT_SETTINGS.email, ...(SETTINGS.email||{}), ...(em||{})}};
   if (req.body.demoMode !== undefined) { SETTINGS.demoMode = !!req.body.demoMode; if (!SETTINGS.demoMode) resetDemo(); }
   saveSettings();
-  res.json({ok:true, settings:SETTINGS});
+  res.json({ok:true, settings:publicSettings()});
 });
 app.post('/api/settings/test-telegram', async (req,res) => {
   const {botToken, chatId} = req.body;
   const r = await sendTelegram('✅ Spool test message — Telegram alerts are working.', botToken, chatId);
   if (r && r.ok) res.json({ok:true});
   else res.status(400).json({ok:false, error:(r&&(r.description||r.error))||'Failed to send'});
+});
+app.post('/api/settings/test-email', async (req,res) => {
+  const to = cleanEmails(req.body.to);
+  if (!to.length) return res.status(400).json({ ok:false, error:'Enter an email address to send the test to' });
+  const r = await sendEmail(to, 'Spool test email', 'Email from Spool is working. Printer alerts will arrive like this.');
+  if (r.ok) res.json({ ok:true }); else res.status(400).json(r);
 });
 
 // SNMP subnet discovery

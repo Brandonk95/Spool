@@ -429,3 +429,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .tool-row > div { flex: 1; min-width: 0; }
 .tool-row .t-desc { font-size: 13px; color: var(--text-2); margin-top: 3px; line-height: 1.45; }
 .tool-row .btn { flex: none; }
+
+/* Edit printer → Email alerts */
+.email-kinds { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.email-kinds .check { padding: 4px 0; }

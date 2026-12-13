@@ -668,7 +668,7 @@ RENDER.users = async c => {
 // Settings ---------------------------------------------------------------------
 RENDER.settings = async c => {
   const s = await api.get('/api/settings');
-  const t = s.telegram || {}, n = s.network || {};
+  const t = s.telegram || {}, n = s.network || {}, em = s.email || {};
   const tog = (id, title, desc, on) => `<div class="toggle-row"><div><div class="t-title">${title}</div>${desc ? `<div class="t-desc">${desc}</div>` : ''}</div><label class="switch"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}/><span></span></label></div>`;
   c.innerHTML = `<div class="stack narrow">
     <div class="card">
@@ -681,6 +681,27 @@ RENDER.settings = async c => {
         <div class="field" style="margin:0"><label>Cancel prints waiting longer than</label>
           <select class="select" id="s-stuck">${[[0.5, '30 minutes'], [1, '1 hour'], [3, '3 hours'], [6, '6 hours'], [24, '1 day'], [0, 'Never cancel']].map(([v, l]) => `<option value="${v}"${Number(s.stuckJobHours ?? 3) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <button class="btn btn-primary" data-action="save-stuck" data-busy="Saving">Save</button></div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">Email</div><div class="card-desc">The mail server Spool sends alerts through. Who gets which alerts is set on each printer (Edit printer → Email alerts to).</div></div></div>
+      <div class="card-pad">
+        <div class="grid-2">
+          <div class="field"><label>SMTP server</label><input class="input mono" id="e-host" placeholder="smtp.gmail.com" value="${esc(em.host || '')}" autocomplete="off"/></div>
+          <div class="grid-2" style="gap:12px">
+            <div class="field"><label>Port</label><input class="input" type="number" id="e-port" value="${esc(em.port || 587)}"/></div>
+            <div class="field"><label>Security</label><select class="select" id="e-security">${[['starttls', 'STARTTLS'], ['ssl', 'SSL/TLS'], ['none', 'None']].map(([k, l]) => `<option value="${k}"${(em.security || 'starttls') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+          </div>
+          <div class="field"><label>Username</label><input class="input" id="e-user" placeholder="you@gmail.com" value="${esc(em.user || '')}" autocomplete="off"/></div>
+          <div class="field"><label>Password</label><input class="input" type="password" id="e-pass" placeholder="${em.hasPass ? 'Saved (leave blank to keep)' : 'App password'}" autocomplete="new-password"/></div>
+        </div>
+        <div class="field"><label>From address <span class="muted" style="font-weight:400">(optional)</span></label><input class="input" id="e-from" placeholder="Spool &lt;you@gmail.com&gt;" value="${esc(em.from || '')}"/><span class="hint">Leave blank to send from the username.</span></div>
+        <div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="btn btn-primary" data-action="save-email" data-busy="Saving">Save</button>
+          <input class="input" id="e-test-to" type="email" placeholder="Send a test to…" style="max-width:240px"/><button class="btn btn-secondary" data-action="test-email" data-busy="Sending">${icon('send', 'sm')}Send test</button></div>
+        <details style="margin-top:16px"><summary class="muted" style="cursor:pointer;font-size:13px">Using Gmail?</summary>
+          <div class="callout" style="margin-top:10px"><ol>
+            <li>Server <code>smtp.gmail.com</code>, port <code>587</code>, STARTTLS.</li>
+            <li>Username is your Gmail address. The password is an <b>app password</b> (Google Account → Security → 2-Step Verification → App passwords), not your normal password.</li></ol></div></details>
+      </div>
     </div>
     <div class="card">
       <div class="card-head"><div><div class="card-title">Telegram alerts</div><div class="card-desc">Get a message when toner runs low, paper runs out, or a printer goes offline.</div></div>
@@ -733,6 +754,15 @@ function cartridgeRows(p) {
     <div class="parts-grid">${[...rows].map(([k, r]) => `<label class="part-row"><span>${esc(r.label)}</span>
       <input class="input" data-part="${esc(k)}" value="${esc(saved[k] || '')}" placeholder="${esc(r.auto || 'e.g. HP 67XL Black')}" maxlength="80"/></label>`).join('')}</div></div>`;
 }
+// Email alerts for one printer: who gets them and which ones.
+const EMAIL_KINDS = [['toner', 'Low ink or toner', true], ['tray', 'Out of paper', true], ['jams', 'Jams, open doors and errors', true], ['offline', 'Printer offline', false]];
+function emailRows(v) {
+  const on = Object.assign(Object.fromEntries(EMAIL_KINDS.map(([k, , d]) => [k, d])), v.emailAlerts || {});
+  return `<div class="field email-alerts"><label>Email alerts to <span class="muted" style="font-weight:400">(optional)</span></label>
+    <input class="input" id="pm-email" type="text" inputmode="email" autocomplete="off" placeholder="dad@example.com, mom@example.com" value="${esc((v.emailTo || []).join(', '))}"/>
+    <div class="email-kinds">${EMAIL_KINDS.map(([k, l]) => `<label class="check"><input type="checkbox" data-email-kind="${k}" ${on[k] ? 'checked' : ''}/>${l}</label>`).join('')}</div>
+    <span class="hint">Only about this printer. Separate addresses with commas. Needs an email server in Settings → Email.</span></div>`;
+}
 function printerModal(p, prefill = {}) {
   const v = { brand: 'generic', community: 'public', alertsEnabled: true, ...prefill, ...(p || {}) };
   const brands = [['canon', 'Canon'], ['hp', 'HP'], ['brother', 'Brother'], ['epson', 'Epson'], ['ricoh', 'Ricoh'], ['xerox', 'Xerox'], ['generic', 'Other']];
@@ -749,6 +779,7 @@ function printerModal(p, prefill = {}) {
       <div class="field"><label>Location <span class="muted" style="font-weight:400">(optional)</span></label><input class="input" id="pm-location" placeholder="Kitchen, upstairs office…" value="${esc(v.location || '')}"/></div>
       ${p ? cartridgeRows(p) : ''}
       <div class="toggle-row"><div><div class="t-title">Telegram alerts</div><div class="t-desc">Send alerts for this printer</div></div><label class="switch"><input type="checkbox" id="pm-alerts" ${v.alertsEnabled !== false ? 'checked' : ''}/><span></span></label></div>
+      ${emailRows(v)}
       <div class="toggle-row"><div><div class="t-title">${p ? 'Re-create' : 'Create'} print &amp; scan queue</div><div class="t-desc">Sets up driverless printing (IPP Everywhere) and scanning (eSCL). The queue uses the name above.</div></div><label class="switch"><input type="checkbox" id="pm-provision" ${p ? '' : 'checked'}/><span></span></label></div>
     </form>`,
     foot: `${p ? `<button class="btn btn-danger-ghost" data-action="delete-printer" data-id="${p.id}" style="margin-right:auto">${icon('trash', 'sm')}Remove</button>` : ''}<button class="btn btn-secondary" data-close>Cancel</button><button class="btn btn-primary" id="pm-save" data-busy="Saving">${p ? 'Save' : 'Add printer'}</button>`,
@@ -759,6 +790,8 @@ function printerModal(p, prefill = {}) {
       name: $('#pm-name').value.trim(), ip: $('#pm-ip').value.trim(), brand: $('#pm-brand').value,
       community: $('#pm-community').value.trim() || 'public', location: $('#pm-location').value.trim(),
       alertsEnabled: $('#pm-alerts').checked, autoProvision: $('#pm-provision').checked,
+      emailTo: $('#pm-email').value,
+      emailAlerts: Object.fromEntries([...document.querySelectorAll('[data-email-kind]')].map(c => [c.dataset.emailKind, c.checked])),
     };
     if (p) { body.parts = {}; document.querySelectorAll('[data-part]').forEach(i => { if (i.value.trim()) body.parts[i.dataset.part] = i.value.trim(); }); }
     if (!body.name || !body.ip) return toast('Name and IP address are required', 'bad');
@@ -1057,6 +1090,13 @@ async function downloadSignInCard(name, qrPng) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+async function saveEmail() {
+  const pass = $('#e-pass').value;
+  await api.post('/api/settings', { email: { host: $('#e-host').value.trim(), port: Number($('#e-port').value) || 587, security: $('#e-security').value,
+    user: $('#e-user').value.trim(), from: $('#e-from').value.trim(), ...(pass ? { pass } : {}) } });
+  if (pass) { $('#e-pass').value = ''; $('#e-pass').placeholder = 'Saved (leave blank to keep)'; }
+}
+
 // ── Actions (event delegation) ────────────────────────────────────────────────
 // Real printers have numeric ids, demo printers text ones; data attributes are always text.
 const printerById = id => S.printers.find(p => String(p.id) === String(id));
@@ -1138,6 +1178,12 @@ const ACTIONS = {
     try { await api.del('/api/users/' + encodeURIComponent(el.dataset.user)); toast('User deleted'); route(); } catch (e) { toast(e.message, 'bad'); }
   },
   'login-link': el => loginLinkModal(el.dataset.user),
+  'save-email': async btn => withBusy(btn, () => saveEmail().then(() => toast('Email settings saved')).catch(e => toast(e.message, 'bad'))),
+  'test-email': async btn => withBusy(btn, async () => {
+    const to = $('#e-test-to').value.trim();
+    if (!to) return toast('Enter an address to send the test to', 'bad');
+    try { await saveEmail(); await api.post('/api/settings/test-email', { to }); toast('Test email sent to ' + to); } catch (e) { toast(e.message, 'bad'); }
+  }),
   'save-stuck': async btn => withBusy(btn, async () => {
     try { await api.post('/api/settings', { stuckJobHours: Number($('#s-stuck').value) }); toast('Saved'); } catch (e) { toast(e.message, 'bad'); }
   }),
