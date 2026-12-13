@@ -1,5 +1,12 @@
 [
   {
+    "id": "2026-12-13-phone-view",
+    "date": "2026-12-13",
+    "items": [
+      "On a phone, admins are asked once whether to use simple mode or the full dashboard. Switch any time: \"Use simple mode\" in the dashboard menu, or \"Open the full dashboard\" at the top of simple mode."
+    ]
+  },
+  {
     "id": "2026-12-13-cartridge-override",
     "date": "2026-12-13",
     "items": [

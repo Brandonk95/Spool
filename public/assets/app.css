@@ -410,3 +410,11 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .parts-grid { display: grid; gap: 8px; }
 .part-row { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
 @media (max-width: 520px) { .part-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* Simple mode or dashboard, asked once on a phone */
+.view-pick { display: grid; gap: 10px; }
+.view-opt { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 16px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.view-opt:hover, .view-opt:focus-visible { border-color: var(--accent); }
+.view-opt svg { flex: none; color: var(--accent); margin-top: 2px; }
+.view-opt b { display: block; font-size: 15px; }
+.view-opt small { display: block; margin-top: 3px; color: var(--text-2); font-size: 13px; line-height: 1.4; }

@@ -230,7 +230,7 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 </style>
 </head>
 <body>
-<div class="preview-bar" id="preview-bar">You're previewing simple mode. <a href="/">Back to the dashboard</a></div>
+<div class="preview-bar" id="preview-bar"><span id="preview-text">You're previewing simple mode.</span> <a href="/" id="preview-back">Open the full dashboard</a></div>
 <main>
   <!-- 1. Home -->
   <section class="screen" id="s-home" aria-labelledby="hello">
@@ -828,6 +828,8 @@ $('print-btn').addEventListener('click', sendPrint);
 $('retry-btn').addEventListener('click', () => st.ctx === 'scan' ? showScanSetup() : st.files.length ? show('s-confirm') : goHome());
 $('home-btn').addEventListener('click', goHome);
 $('signout-btn').addEventListener('click', () => show('s-signout'));
+// Going to the dashboard from here is remembered, so it doesn't send you straight back.
+$('preview-back').addEventListener('click', () => localStorage.setItem('pd-admin-view', 'dashboard'));
 $('stay-btn').addEventListener('click', goHome);
 $('signout-yes').addEventListener('click', async () => {
   try { await fetch('/api/logout', { method: 'POST' }); } catch {}
@@ -1101,7 +1103,11 @@ $('install-yes').addEventListener('click', async () => {
   show('s-home');
   try {
     st.me = await api('GET', '/api/me');
-    if (!st.me.simpleMode) { $('preview-bar').style.display = 'flex'; }
+    if (!st.me.simpleMode) {
+      $('preview-bar').style.display = 'flex';
+      // An admin who chose simple mode on this phone: it's their view now, not a preview.
+      if (localStorage.getItem('pd-admin-view') === 'simple') $('preview-text').textContent = 'Simple mode.';
+    }
   } catch {}
   await loadStatus();
   const sc = await loadScanner();

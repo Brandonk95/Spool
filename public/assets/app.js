@@ -985,6 +985,7 @@ async function downloadSignInCard(name, qrPng) {
 // Real printers have numeric ids, demo printers text ones; data attributes are always text.
 const printerById = id => S.printers.find(p => String(p.id) === String(id));
 const ACTIONS = {
+  'use-simple': () => useSimpleMode(),
   'clear-cache': btn => { btn.disabled = true; clearCacheAndReload(); },
   refresh: async btn => {
     await withBusy(btn, async () => {
@@ -1104,6 +1105,29 @@ document.addEventListener('click', e => {
 function closeSidebar() { $('#sidebar').classList.remove('open'); $('#scrim').classList.remove('open'); }
 function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.setItem('pd-theme', t); $('#theme-btn').innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); }
 
+// ── Simple mode or dashboard (admins on phones) ────────────────────────────────
+const isPhone = () => matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1024px)').matches;
+function useSimpleMode() { localStorage.setItem('pd-admin-view', 'simple'); location.href = '/simple' + location.search; }
+function askAdminView() {
+  return new Promise(resolve => {
+    const m = openModal({
+      title: 'How do you want to use Spool on this phone?',
+      desc: 'You can switch any time.',
+      body: `<div class="modal-body view-pick">
+        <button class="view-opt" data-view="simple">${icon('smile', 'lg')}<span><b>Simple mode</b><small>Big buttons to print, scan and check ink. The same screen your family uses.</small></span></button>
+        <button class="view-opt" data-view="dashboard">${icon('grid', 'lg')}<span><b>Full dashboard</b><small>Every printer, alerts, the print queue, users and settings.</small></span></button>
+      </div>`,
+      onClose: () => resolve('dashboard'),
+    });
+    m.el.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => {
+      const v = b.dataset.view;
+      localStorage.setItem('pd-admin-view', v);
+      if (v === 'simple') { resolve('simple'); location.href = '/simple' + location.search; }
+      else m.close();
+    }));
+  });
+}
+
 async function init() {
   $('#brand-mark').innerHTML = icon('printer');
   $('#menu-btn').innerHTML = icon('menu');
@@ -1117,6 +1141,13 @@ async function init() {
 
   S.me = await api.get('/api/me');
   if (S.me.simpleMode) { location.href = '/'; return; }
+  // On a phone, an admin picks simple mode or the dashboard the first time; it's remembered
+  // on this device and can be switched from either side.
+  if (isAdmin() && isPhone()) {
+    const pick = localStorage.getItem('pd-admin-view');
+    if (pick === 'simple') { location.replace('/simple' + location.search); return; }
+    if (!pick && await askAdminView() === 'simple') return;
+  }
   renderDemoBanner();
   const name = S.me.displayName || S.me.username;
   $('#me-avatar').textContent = name.slice(0, 1);
@@ -1132,6 +1163,8 @@ async function init() {
   let deferred = null;
   const ib = $('#install-btn');
   ib.innerHTML = icon('phone') + '<span>Install app</span>';
+  const sb = $('#simple-btn');
+  if (isAdmin()) { sb.innerHTML = icon('smile') + '<span>Use simple mode</span>'; sb.style.display = ''; }
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; ib.style.display = ''; });
   ib.addEventListener('click', async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; ib.style.display = 'none'; });
 }
