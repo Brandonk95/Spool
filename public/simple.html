@@ -66,6 +66,8 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 }
 .plain svg { font-size: 1.5rem; }
 .plain:active { background: #efece5; }
+.plain.go { color: #fff; background: var(--go); border-color: var(--go); box-shadow: 0 4px 0 var(--go-dark); }
+.plain.go:active { background: var(--go-dark); }
 .plain.danger { color: var(--bad); border-color: #e9b3ae; }
 .big:focus-visible, .plain:focus-visible, .pick:focus-visible, .step:focus-visible { outline: 4px solid #1f4fd1; outline-offset: 4px; }
 /* Headings get focus on each screen change for screen readers; they need no visible ring. */
@@ -234,6 +236,7 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
       <div class="dot"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg></div>
       <div><div class="t">Checking the printer…</div><div class="h"></div></div>
     </div>
+    <button class="plain go" id="resume-btn" type="button" hidden><svg viewBox="0 0 24 24"><path d="M6 4v16l14-8Z"/></svg>Turn the printer back on</button>
     <button class="big" id="pick-btn" type="button">
       <svg viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
       Choose what to print
@@ -429,6 +432,7 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
   <section class="screen" id="s-printer" aria-labelledby="pr-title">
     <h2 id="pr-title">Your printer</h2>
     <div class="status" id="pr-status"><div class="dot"></div><div><div class="t"></div><div class="h"></div></div></div>
+    <button class="plain go" id="pr-resume" type="button" hidden><svg viewBox="0 0 24 24"><path d="M6 4v16l14-8Z"/></svg>Turn the printer back on</button>
     <div class="box" id="pr-ink-box"><div class="box-label">Ink</div><div class="inks inkbig" id="pr-inks"></div></div>
     <div class="box" id="pr-paper-box"><div class="box-label">Paper</div><div class="inks inkbig" id="pr-paper"></div></div>
     <div class="box"><div class="box-label">Your prints</div><div id="pr-jobs"></div></div>
@@ -522,6 +526,7 @@ async function loadStatus() {
     $('who').textContent = 'Signed in as ' + (st.info.name || 'you') + ' ·';
     renderStatus();
     renderPrinterCard();
+    renderResume();
     if (document.querySelector('#s-printer.on')) renderPrinterScreen();
   } catch {
     $('status').className = 'status bad';
@@ -553,6 +558,19 @@ function inkRow(i, big) {
     ${big ? `<div class="words ${w.tone}">${esc(w.text)}</div>${i.part && (low || big) ? `<div class="buy">To buy a new one, ask for <b>${esc(i.part)}</b></div>` : ''}` : ''}</div>`;
 }
 const jobState = j => j.status === 'printing' ? 'Printing now' : 'Waiting its turn';
+function renderResume() {
+  const p = shown(), paused = !!(p && p.paused);
+  ['resume-btn', 'pr-resume'].forEach(id => { const b = $(id); b.hidden = !paused; if (!paused) { b.disabled = false; b.lastChild.textContent = 'Turn the printer back on'; } });
+}
+async function resumePrinter(e) {
+  const b = e.currentTarget, p = shown(); if (!p) return;
+  b.disabled = true; b.lastChild.textContent = 'Turning it back on…';
+  try { await api('POST', '/api/simple/resume', { printer: p.name }); }
+  catch (err) { b.disabled = false; b.lastChild.textContent = "Couldn't turn it on. Try again"; return; }
+  await loadStatus();
+}
+$('resume-btn').addEventListener('click', resumePrinter);
+$('pr-resume').addEventListener('click', resumePrinter);
 function renderPrinterCard() {
   const p = shown(), sup = p && p.supplies, jobs = (st.info && st.info.jobs) || [];
   const inks = (sup && sup.inks) || [];

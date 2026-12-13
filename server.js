@@ -131,7 +131,7 @@ const USER_ALLOWED = [
   /^\/api\/printers$/, /^\/api\/printers\/refresh$/,
   /^\/api\/cups\/printers$/, /^\/api\/print$/, /^\/api\/cups\/jobs$/,
   /^\/api\/cups\/jobs\/[^/]+\/status$/, /^\/api\/cups\/jobs\/[^/]+\/cancel$/,
-  /^\/api\/simple\/status$/, /^\/api\/simple\/scan/,
+  /^\/api\/simple\/status$/, /^\/api\/simple\/scan/, /^\/api\/simple\/resume$/,
   /^\/api\/scans/,
 ];
 const PUBLIC_PATHS = [/^\/login$/, /^\/api\/login$/, /^\/assets\//, /^\/k\/[a-f0-9]+$/, /^\/manifest\.json$/, /^\/sw\.js$/, /^\/healthz$/];
@@ -1611,7 +1611,8 @@ function describeQueue(queueName, cupsState) {
   const snmpP = (liveCache().data||[]).find(p => sameQueue(p.name, queueName));
   const st = String(cupsState||'').toLowerCase();
   const out = (level, title, hint) => ({ level, title, hint: hint||'' });
-  if (st.includes('disabled')) return out('bad', 'The printer is paused', 'Ask the person who set it up to turn it back on.');
+  // CUPS also pauses a printer by itself after it fails to reach it, so people can turn it back on.
+  if (st.includes('disabled')) return { ...out('bad', 'The printer is paused', 'Nothing will print until it is turned back on.'), paused: true };
   if (snmpP && snmpP.online === false && !snmpP.snmpError)
     return out('bad', 'The printer seems to be turned off', 'Check that it is plugged in and the power light is on.');
   const alerts = (snmpP && snmpP.alerts) || [];
@@ -1674,6 +1675,17 @@ app.get('/api/simple/status', async (req,res) => {
     jobs: mine.map(j => ({ id: j.id, title: jobTitles.get(j.id) || 'Your print', status: j.status, printer: j.printer })),
     othersWaiting: waiting.length - mine.length,
   });
+});
+
+// Anyone may turn a paused printer they're allowed to use back on (not pause it).
+app.post('/api/simple/resume', express.json(), async (req,res) => {
+  const name = String((req.body && req.body.printer) || '');
+  if (!name || !isPrinterNameAllowed(req.user, name)) return res.status(403).json({error:"You can't use this printer"});
+  try {
+    await setPrinterEnabled(name, true);
+    if (!isDemoName(name)) await runCmd('cupsaccept', [name]); // in case it also stopped taking new prints
+    res.json({ok:true});
+  } catch(e) { res.status(500).json({error:e.message}); }
 });
 
 // ── Simple mode: scan page by page, then save as one PDF ──────────────────────

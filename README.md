@@ -66,7 +66,7 @@ Turn on **Simple mode** for a user (Users → edit → *Simple mode*) and they g
 3. A preview, then copies, pages (all or a range like `1-3, 5`), one or both sides, and color or black & white. Sides and color are remembered for next time.
 4. *"Printing… your pages are coming out"* → *"All done!"*, with a **Stop printing** button in case of a mistake.
 
-Below the buttons, **Ink and paper** shows each cartridge's level. Tapping it opens the printer page: each ink in plain words (*"About half left · about 700 pages"*, *"Getting low"*) with the cartridge to buy, paper levels, and their own waiting prints, each with a **Stop** button (two taps, so nothing is stopped by accident). Other people's prints show only as a count.
+Below the buttons, **Ink and paper** shows each cartridge's level. Tapping it opens the printer page: each ink in plain words (*"About half left · about 700 pages"*, *"Getting low"*) with the cartridge to buy, paper levels, and their own waiting prints, each with a **Stop** button (two taps, so nothing is stopped by accident). Other people's prints show only as a count. If the printer is paused (CUPS also pauses a printer by itself when it can't reach it), a **Turn the printer back on** button appears; simple-mode users can turn their own printers back on but can't pause them.
 
 If the printer has a scanner, there's also **Scan a document**: choose color or black & white, scan, check the page, add more pages, then **Done** saves them as one PDF. From there they can **Save or send it** (the phone's share sheet: Files, Mail, Messages…) or **Print a copy**.
 
