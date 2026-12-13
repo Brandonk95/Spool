@@ -663,17 +663,30 @@ function bufToStr(v) {
   if (Buffer.isBuffer(v)) return v.toString('utf8').replace(/\0/g,'').trim();
   return String(v).trim();
 }
-function snmpGetMulti(ip, community, oids) {
+function snmpGetOnce(ip, community, oids) {
   return new Promise(resolve => {
     const s = snmp.createSession(ip, community||'public', {timeout:4000,retries:1,version:snmp.Version1});
     s.get(oids, (err, vb) => {
       s.close();
-      if (err) return resolve(null);
+      if (err) return resolve({ err });
       const r = {};
       vb.forEach((v,i) => { r[oids[i]] = snmp.isVarbindError(v) ? null : v.value; });
-      resolve(r);
+      resolve({ r });
     });
   });
+}
+// Asks for all values in one request. If the printer lacks any one of them (common on
+// inkjets, e.g. no display message), it rejects the whole request, so then each value is
+// asked for on its own and the missing ones are left out. No answer at all means null.
+async function snmpGetMulti(ip, community, oids) {
+  const first = await snmpGetOnce(ip, community, oids);
+  if (first.r) return first.r;
+  if (first.err instanceof snmp.RequestTimedOutError) return null;
+  const parts = await Promise.all(oids.map(o => snmpGetOnce(ip, community, [o])));
+  if (!parts.some(p => p.r)) return null;
+  const r = {};
+  oids.forEach((o, i) => { r[o] = parts[i].r ? parts[i].r[o] : null; });
+  return r;
 }
 function snmpWalk(ip, community, oid) {
   return new Promise(resolve => {
