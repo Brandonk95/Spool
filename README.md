@@ -63,7 +63,7 @@ Turn on **Simple mode** for a user (Users → edit → *Simple mode*) and they g
 
 1. A plain-language printer status: *"The printer is ready"*, *"The printer is out of paper — put more paper in the tray"*, *"The printer seems to be turned off"*.
 2. A **Choose what to print** button (opens Photos / Files on a phone). Pick several photos or files at once; each can be removed before printing.
-3. A preview, then copies, pages (all or a range like `1-3, 5`), one or both sides, color or black & white, and quality (Fast, Normal or Best). Sides, color and quality are remembered for next time. Choices the printer can't do are greyed out with a short reason, for example "This printer can only print on one side of the paper." The dashboard's Print page does the same.
+3. A preview, then copies, pages (all or a range like `1-3, 5`), one or both sides, color or black & white, and quality (Fast, Normal or Best). Photos get a size instead: whole page, 5 × 7, 4 × 6 or wallet, printed at real size on Letter paper with copies sharing a sheet. Sides, color, quality and photo size are remembered for next time. Choices the printer can't do are greyed out with a short reason, for example "This printer can only print on one side of the paper." The dashboard's Print page does the same.
 4. *"Printing… your pages are coming out"* → *"All done!"*, with a **Stop printing** button in case of a mistake.
 
 Below the buttons, **Ink and paper** shows each cartridge's level. Tapping it opens the printer page: each ink in plain words (*"About half left · about 700 pages"*, *"Getting low"*) with the cartridge to buy, paper levels, and their own waiting prints, each with a **Stop** button (two taps, so nothing is stopped by accident). Other people's prints show only as a count.

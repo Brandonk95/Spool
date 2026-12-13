@@ -180,6 +180,8 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 .choice[aria-pressed="true"] { border-color: var(--go); background: var(--go-soft); color: var(--go-dark); }
 .choice:focus-visible { outline: 4px solid #1f4fd1; outline-offset: 3px; }
 .choices.three { grid-template-columns: 1fr 1fr 1fr; }
+.choice.photo { flex-direction: column; gap: 2px; min-height: 72px; }
+.choice.photo small { font-size: .85rem; font-weight: 600; color: var(--text-2); }
 .choice:disabled { opacity: .45; cursor: not-allowed; border-style: dashed; background: #f3f1ec; }
 .cant { margin-top: 8px; font-size: 1rem; color: var(--text-2); }
 .pages-input { margin-top: 12px; }
@@ -288,6 +290,16 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
         <button class="step" id="plus" type="button" aria-label="One more copy"><svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
       </div>
     </div>
+    <div class="box" id="photo-box" style="display:none">
+      <div class="box-label" id="photo-label">Photo size</div>
+      <div class="choices" role="group" aria-labelledby="photo-label" data-opt="photo">
+        <button class="choice photo" type="button" data-val="full">Whole page<small>1 per sheet</small></button>
+        <button class="choice photo" type="button" data-val="5x7">5 × 7<small>2 per sheet</small></button>
+        <button class="choice photo" type="button" data-val="4x6">4 × 6<small>2 per sheet</small></button>
+        <button class="choice photo" type="button" data-val="wallet">Wallet<small>6 per sheet</small></button>
+      </div>
+      <div class="cant" id="sheets-tip"></div>
+    </div>
     <div class="box" id="pages-box">
       <div class="box-label" id="pages-label">Pages</div>
       <div class="choices" role="group" aria-labelledby="pages-label" data-opt="pages">
@@ -300,7 +312,7 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
         <div class="tip" id="pages-tip">Use a dash for a range and commas between pages, like 1-3, 5</div>
       </div>
     </div>
-    <div class="box">
+    <div class="box" id="sides-box">
       <div class="box-label" id="sides-label">Sides</div>
       <div class="choices" role="group" aria-labelledby="sides-label" data-opt="duplex">
         <button class="choice" type="button" data-val="none">One side</button>
@@ -470,6 +482,7 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
   </div>
 </main>
 
+<script src="/assets/photos.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -486,7 +499,8 @@ const saved = (() => { try { return JSON.parse(localStorage.getItem('pd-simple-o
 const st = { me: null, info: null, files: [], copies: 1, printer: '', jobIds: [], poll: null, idle: null, objUrls: [], adding: false,
   ctx: 'print', scanner: null, scan: { pages: 0, last: null, result: null, blob: null },
   opts: { pages: 'all', duplex: saved.duplex === 'long' ? 'long' : 'none', color: saved.color === 'mono' ? 'mono' : '', scan: saved.scan === 'gray' ? 'gray' : 'color',
-    quality: ['draft', 'high'].includes(saved.quality) ? saved.quality : 'normal' },
+    quality: ['draft', 'high'].includes(saved.quality) ? saved.quality : 'normal',
+    photo: ['5x7', '4x6', 'wallet'].includes(saved.photo) ? saved.photo : 'full' },
   caps: null };
 const MAX_FILES = 20;
 
@@ -710,6 +724,7 @@ function renderFiles() {
   }
   // Page numbers only make sense for a single document.
   $('pages-box').style.display = one && !isImage(st.files[0]) ? '' : 'none';
+  renderPhotoBox();
 }
 $('thumbs').addEventListener('click', e => {
   if (e.target.closest('#add-more')) return openPicker(true);
@@ -720,6 +735,7 @@ $('thumbs').addEventListener('click', e => {
 });
 
 function renderCopies() {
+  if ($('photo-box')) renderPhotoBox();
   $('count').textContent = st.copies;
   $('count-word').textContent = st.copies === 1 ? 'copy' : 'copies';
   $('minus').disabled = st.copies <= 1;
@@ -754,6 +770,18 @@ function renderOpts() {
   $('cant-duplex').hidden = !st.caps || st.caps.duplex;
   $('cant-color').hidden = !st.caps || st.caps.color;
   $('quality-box').style.display = st.caps && !(st.caps.quality || []).length ? 'none' : '';
+  renderPhotoBox();
+}
+// Photos get a size choice; two-sided doesn't apply when everything is a photo.
+function renderPhotoBox() {
+  const photos = st.files.filter(isImage).length, allPhotos = photos && photos === st.files.length;
+  $('photo-box').style.display = photos ? '' : 'none';
+  $('sides-box').style.display = allPhotos ? 'none' : '';
+  if (!photos) return;
+  const per = window.SpoolPhotos ? SpoolPhotos.perSheet(st.opts.photo) : 1;
+  const sheets = Math.ceil(photos * st.copies / per);
+  $('sheets-tip').textContent = (photos * st.copies) + (photos * st.copies === 1 ? ' photo' : ' photos') + ' on ' + sheets + (sheets === 1 ? ' sheet of paper.' : ' sheets of paper.')
+    + (st.opts.photo === 'full' ? '' : ' Cut along the light grey lines.');
 }
 async function loadCaps() {
   const name = st.printer;
@@ -767,7 +795,7 @@ document.querySelectorAll('[data-opt]').forEach(g => g.addEventListener('click',
   st.opts[g.dataset.opt] = b.dataset.val;
   renderOpts();
   if (g.dataset.opt === 'pages' && b.dataset.val === 'some') $('pages').focus();
-  else localStorage.setItem('pd-simple-opts', JSON.stringify({ duplex: st.opts.duplex, color: st.opts.color, scan: st.opts.scan, quality: st.opts.quality }));
+  else localStorage.setItem('pd-simple-opts', JSON.stringify({ duplex: st.opts.duplex, color: st.opts.color, scan: st.opts.scan, quality: st.opts.quality, photo: st.opts.photo }));
 }));
 // Same rule as the server: "1-3, 5" style, page numbers from 1, ranges low to high.
 function checkPages(v) {
@@ -818,18 +846,30 @@ async function sendPrint() {
     if (!$('pages').value.trim()) { pagesProblem('Type the pages you want, like 1-3, 5'); $('pages').focus(); return; }
     if (pages === null) { pagesProblem("That doesn't look right. Try something like 1-3, 5"); $('pages').focus(); return; }
   }
-  const n = st.files.length;
   $('work-msg').textContent = 'Please wait a moment.';
   $('stop-btn').style.display = 'none';
   show('s-working');
   st.jobIds = [];
+  // Photos go as one sheet layout at the chosen size, copies included. If a photo can't
+  // be read here (some phone formats), they're sent as they are instead.
+  let send = st.files.map(f => ({ file: f, copies: st.copies, exact: false }));
+  const photos = st.files.filter(isImage);
+  if (photos.length && window.SpoolPhotos) {
+    $('work-title').textContent = photos.length > 1 ? 'Getting your photos ready…' : 'Getting your photo ready…';
+    try {
+      const sheet = await SpoolPhotos.layout(photos, st.copies, st.opts.photo);
+      send = [{ file: sheet, copies: 1, exact: true, photos: true }].concat(send.filter(s => !isImage(s.file)));
+    } catch (e) { /* send the photos as they are */ }
+  }
+  const n = send.length;
   for (let i = 0; i < n; i++) {
     $('work-title').textContent = n > 1 ? 'Sending ' + (i + 1) + ' of ' + n + '…' : 'Sending to the printer…';
     const fd = new FormData();
-    fd.append('file', st.files[i]);
+    fd.append('file', send[i].file);
     fd.append('printer', st.printer);
-    fd.append('copies', String(st.copies));
-    fd.append('duplex', effOpt('duplex'));
+    fd.append('copies', String(send[i].copies));
+    if (send[i].exact) fd.append('exactSize', '1');
+    fd.append('duplex', send[i].photos ? 'none' : effOpt('duplex'));
     fd.append('color', effOpt('color'));
     fd.append('quality', effOpt('quality'));
     if (pages) fd.append('pages', pages);

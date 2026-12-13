@@ -445,7 +445,10 @@ RENDER.print = async (c, params) => {
       <div class="field"><label for="po-printer">Printer</label><select class="select" id="po-printer">${opts}</select></div>
       <div class="field"><label>Copies</label>
         <div class="stepper"><button type="button" data-step="-1" aria-label="Fewer">−</button><input id="po-copies" type="number" min="1" max="99" value="1"/><button type="button" data-step="1" aria-label="More">+</button></div></div>
-      <div class="field"><label for="po-pages">Pages</label><input class="input" id="po-pages" placeholder="All pages, or e.g. 1-3, 5" autocomplete="off"/></div>
+      <div class="field" id="po-pages-field"><label for="po-pages">Pages</label><input class="input" id="po-pages" placeholder="All pages, or e.g. 1-3, 5" autocomplete="off"/></div>
+      <div class="field" id="po-photo-field" hidden><label for="po-photo">Photo size</label>
+        <select class="select" id="po-photo">${Object.entries(window.SpoolPhotos ? SpoolPhotos.SIZES : {}).map(([k, s]) => `<option value="${k}"${k === (localStorage.getItem('pd-photo-size') || 'full') ? ' selected' : ''}>${esc(s.label)} · ${SpoolPhotos.perSheet(k)} per sheet</option>`).join('')}</select>
+        <div class="muted" style="font-size:12.5px;margin-top:6px">Printed at real size on Letter paper. Smaller sizes are cropped to fill, with light lines to cut along; copies share a sheet.</div></div>
       <div class="field"><label>Sides</label>
         <div class="segmented" data-seg="duplex"><button class="on" data-val="none">One-sided</button><button data-val="long">Two-sided</button><button data-val="short" title="Flip on short edge">Flip short</button></div></div>
       <div class="field"><label>Color</label>
@@ -487,8 +490,11 @@ async function applyPrintCaps(printer) {
   note.hidden = !notes.length;
   note.textContent = notes.length ? 'This printer prints ' + notes.join(', ') + '.' : '';
 }
+function showPhotoField(on) { if ($('#po-photo-field')) { $('#po-photo-field').hidden = !on; $('#po-pages-field').hidden = on; } }
+const isPhotoFile = f => !!f && /^image\//.test(f.type) && !!window.SpoolPhotos;
 function setPrintFile(f) {
   printState.file = f;
+  showPhotoField(isPhotoFile(f));
   $('#file-slot').innerHTML = `<div class="file-chip"><div class="fi">${icon('file')}</div>
     <div class="list-main"><div class="list-title">${esc(f.name)}</div><div class="list-sub">${fmtSize(f.size)}</div></div>
     <button class="icon-btn" data-action="clear-file" aria-label="Remove file">${icon('x')}</button></div>`;
@@ -497,10 +503,18 @@ function printStatus(html, cls) { const el = $('#print-status'); if (el) el.inne
 async function submitPrint(btn) {
   if (!printState.file) return printStatus(icon('alertCircle') + 'Choose a file to print first.', 'bad');
   const fd = new FormData();
-  fd.append('file', printState.file);
+  const f = printState.file, photo = isPhotoFile(f);
+  let file = f, copies = $('#po-copies').value || '1';
+  if (photo) {
+    // Laid out at the chosen size, copies on the sheet; sent as is if it can't be read here.
+    const size = $('#po-photo').value; localStorage.setItem('pd-photo-size', size);
+    try { file = await SpoolPhotos.layout([f], Number(copies) || 1, size); copies = '1'; fd.append('exactSize', '1'); }
+    catch { file = f; }
+  }
+  fd.append('file', file);
   fd.append('printer', $('#po-printer').value);
-  fd.append('copies', $('#po-copies').value || '1');
-  fd.append('pages', $('#po-pages').value.trim());
+  fd.append('copies', copies);
+  if (!photo) fd.append('pages', $('#po-pages').value.trim());
   fd.append('duplex', $('[data-seg="duplex"] .on').dataset.val);
   fd.append('color', $('[data-seg="color"] .on').dataset.val);
   if (!$('#po-quality-field').hidden) fd.append('quality', $('[data-seg="quality"] .on').dataset.val);
@@ -509,7 +523,7 @@ async function submitPrint(btn) {
     printStatus('<span class="spinner"></span>Sending to printer…', 'info');
     try {
       const d = await api.post('/api/print', fd);
-      printState.file = null; $('#file-slot').innerHTML = ''; $('#pf').value = '';
+      printState.file = null; $('#file-slot').innerHTML = ''; $('#pf').value = ''; showPhotoField(false);
       if (d.jobId) trackJob(d.jobId); else printStatus(icon('checkCircle') + 'Sent to the printer.', 'ok');
     } catch (e) { printStatus(icon('alertCircle') + esc(e.message), 'bad'); }
   });
@@ -969,7 +983,7 @@ const ACTIONS = {
   },
   details: el => { const p = printerById(el.dataset.id); if (p) detailsDrawer(p, el.dataset.tab); },
   print: btn => submitPrint(btn),
-  'clear-file': () => { printState.file = null; $('#file-slot').innerHTML = ''; $('#pf').value = ''; },
+  'clear-file': () => { printState.file = null; $('#file-slot').innerHTML = ''; $('#pf').value = ''; showPhotoField(false); },
   scan: async btn => {
     const device = $('#scan-device').value, source = $('[data-seg="source"] .on').dataset.val;
     const st = $('#scan-status');

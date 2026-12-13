@@ -178,7 +178,7 @@ const sendPage = (res, file) => {
   if (!html) {
     html = fs.readFileSync(path.join(PUBLIC_DIR, file), 'utf8')
       .replace(/<head>/i, `<head>\n<meta name="spool-build" content="${BUILD}"/>`)
-      .replace(/(\/assets\/app\.(?:css|js))(["'])/g, (_m, u, q) => `${u}?v=${BUILD}${q}`);
+      .replace(/(\/assets\/(?:app\.(?:css|js)|photos\.js))(["'])/g, (_m, u, q) => `${u}?v=${BUILD}${q}`);
     pageCache.set(file, html);
   }
   res.setHeader('Cache-Control','no-cache');
@@ -1125,6 +1125,39 @@ function normalizePageRanges(raw) {
   return t;
 }
 
+// ── Copies ────────────────────────────────────────────────────────────────────
+// Some printers (seen with HP inkjets over IPP) print one copy whatever copies says. For a
+// PDF, Spool repeats the pages itself (chosen pages only, copies kept together) and sends
+// one job. Two-sided with an odd page count is left to the printer, so a copy never starts
+// on the back of the one before it.
+const runOut = (cmd, args) => new Promise((ok, bad) => execFile(cmd, args, { timeout:60000, maxBuffer:1<<20 }, (e, out, err) => e ? bad(new Error(err || e.message)) : ok(String(out))));
+async function repeatPdfPages(file, copies, pageRanges, duplex) {
+  if (copies <= 1 && !pageRanges) return null;
+  const head = Buffer.alloc(5); const fd = fs.openSync(file, 'r'); fs.readSync(fd, head, 0, 5, 0); fs.closeSync(fd);
+  if (head.toString() !== '%PDF-') return null;
+  const total = Number(((await runOut('pdfinfo', [file])).match(/^Pages:\s+(\d+)/m) || [])[1]) || 0;
+  if (!total) return null;
+  let pages = [];
+  if (pageRanges) for (const part of pageRanges.split(',')) {
+    const [a, b] = part.split('-').map(Number);
+    for (let p = a; p <= Math.min(b || a, total); p++) pages.push(p);
+  } else for (let p = 1; p <= total; p++) pages.push(p);
+  if (!pages.length) throw new Error('Those pages are not in this document (it has ' + total + ')');
+  if (copies > 1 && duplex && duplex !== 'none' && pages.length % 2) return null;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spool-copies-'));
+  let src = [file];
+  if (pageRanges) {
+    await runOut('pdfseparate', [file, path.join(dir, 'p-%d.pdf')]);
+    src = pages.map(p => path.join(dir, 'p-' + p + '.pdf'));
+  }
+  const parts = [];
+  for (let i = 0; i < copies; i++) parts.push(...src);
+  const out = path.join(dir, 'out.pdf');
+  if (parts.length === 1) fs.copyFileSync(parts[0], out);
+  else await runOut('pdfunite', [...parts, out]);
+  return { path: out, dir };
+}
+
 // ── What a printer can do (two-sided, color, quality) ─────────────────────────
 // Read from the queue's options (lpoptions -l). Anything we can't read counts as
 // possible, so a printer is never locked out by a missing answer.
@@ -1160,7 +1193,7 @@ function printerCaps(name) {
   }));
 }
 
-function printFile(filePath, printerName, copies, duplex, colorMode, title, pageRanges, quality) {
+function printFile(filePath, printerName, copies, duplex, colorMode, title, pageRanges, quality, exactSize) {
   return new Promise((resolve,reject) => {
     const n = Math.min(99, Math.max(1, parseInt(copies,10) || 1));
     if (isDemoName(printerName)) return resolve(demoPrint(printerName, n, filePath));
@@ -1173,6 +1206,8 @@ function printFile(filePath, printerName, copies, duplex, colorMode, title, page
     if (pageRanges) args.push('-o', 'page-ranges='+pageRanges);
     const q = { draft:'3', normal:'4', high:'5' }[quality];
     if (q) args.push('-o', 'print-quality='+q);
+    // Photo sheets and sign-in cards are laid out at real size; don't shrink them to fit.
+    if (exactSize) args.push('-o', 'print-scaling=none');
     args.push(filePath);
     execFile('lp', args, (err,stdout,stderr) => {
       if (err) return reject(new Error(stderr||err.message));
@@ -1583,7 +1618,7 @@ app.post('/api/print', upload.single('file'), async (req,res) => {
     try{fs.unlinkSync(req.file.path);}catch{}
     return res.status(403).json({error:'Not permitted to print to this printer'});
   }
-  let conv = null;
+  let conv = null, repDir = null;
   try {
     let toPrint = req.file.path;
     if (OFFICE_EXT.test(req.file.originalname) && !isDemoName(printer)) { conv = await convertToPdf(req.file.path); toPrint = conv.pdfPath; }
@@ -1592,7 +1627,15 @@ app.post('/api/print', upload.single('file'), async (req,res) => {
     if (!caps.duplex) duplex = 'none';
     if (!caps.color && color === 'color') color = '';
     if (!caps.quality.includes(quality)) quality = '';
-    const result = await printFile(toPrint, printer, copies||1, duplex||'none', color||'', req.file.originalname, pageRanges, quality);
+    let n = Math.min(99, Math.max(1, parseInt(copies,10) || 1)), ranges = pageRanges;
+    if (!isDemoName(printer)) {
+      try {
+        const rep = await repeatPdfPages(toPrint, n, ranges, duplex);
+        if (rep) { repDir = rep.dir; toPrint = rep.path; n = 1; ranges = ''; }
+      } catch (e) { if (/not in this document/.test(e.message)) throw e; /* otherwise let CUPS do it */ }
+    }
+    const exact = req.body.exactSize === '1';
+    const result = await printFile(toPrint, printer, n, duplex||'none', color||'', req.file.originalname, ranges, quality, exact);
     if (result.jobId) rememberJobOwner(result.jobId, req.user.username, req.file.originalname);
     res.json({ok:true,...result});
   } catch(e) {
@@ -1600,6 +1643,7 @@ app.post('/api/print', upload.single('file'), async (req,res) => {
   } finally {
     try { fs.unlinkSync(req.file.path); } catch {}
     if (conv) { try { fs.rmSync(conv.cleanupDir, {recursive:true, force:true}); } catch {} }
+    if (repDir) { try { fs.rmSync(repDir, {recursive:true, force:true}); } catch {} }
   }
 });
 

@@ -10,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      cups cups-client cups-filters cups-ipp-utils \
+      cups cups-client cups-filters cups-ipp-utils poppler-utils \
       sane-utils sane-airscan \
       iputils-ping tini ca-certificates \
       fonts-dejavu-core fonts-liberation2 \
