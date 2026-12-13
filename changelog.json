@@ -1,5 +1,12 @@
 [
   {
+    "id": "2026-12-13-cartridges",
+    "date": "2026-12-13",
+    "items": [
+      "Each ink and toner now says which cartridge to buy (for example HP 67 Black, or HP 67XL for more pages), with a Shop link. On the Supplies page, in printer details, and in simple mode."
+    ]
+  },
+  {
     "id": "2026-12-13-cache",
     "date": "2026-12-13",
     "items": [

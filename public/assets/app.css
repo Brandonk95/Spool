@@ -398,3 +398,10 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .whats-new .wn-date { color: var(--text-3, var(--text-2)); font-size: 12px; margin-top: 2px; }
 .whats-new ul { margin: 10px 0 0; padding-left: 18px; color: var(--text-2); display: flex; flex-direction: column; gap: 5px; line-height: 1.4; }
 .whats-new .wn-more { margin-top: 8px; color: var(--text-2); font-size: 12px; }
+
+/* What to buy, under a supply level */
+.level-buy { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12.5px; color: var(--text-2); }
+.level-buy svg { flex: none; opacity: .7; }
+.level-buy b { color: var(--text); font-weight: 600; }
+.level-buy a { margin-left: auto; flex: none; font-weight: 600; color: var(--accent); text-decoration: none; }
+.level-buy a:hover { text-decoration: underline; }

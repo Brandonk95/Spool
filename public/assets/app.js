@@ -275,20 +275,24 @@ const PAGES_HOW = {
   usage: 'Estimated from how many pages each 1% has lasted on this printer',
   rated: "Estimated from the cartridge's rated yield (about 5% of each page covered). Spool switches to your real usage once it has watched the level drop a little.",
 };
-function levelRows(items) {
+// What to buy for a supply, with a shopping search for it.
+const buyLine = b => b ? `<div class="level-buy">${icon('droplet', 'sm')}<span>Uses <b>${esc(b.part)}</b>${b.alt ? ` <span class="muted" title="High-yield: costs more, prints more pages">or ${esc(b.alt)}</span>` : ''}</span>
+  <a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">Shop</a></div>` : '';
+function levelRows(items, withBuy = false) {
   return `<div class="levels">${items.map(t => {
     const low = !t.unknown && t.pct < 20;
     return `<div class="level-row">
       <div class="level-name">${t.color ? `<span class="swatch" style="background:${esc(t.color)}"></span>` : ''}${esc(t.name)}</div>
       <div class="level-pct${low ? ' low' : ''}">${t.pagesLeft ? `<span class="level-pages" title="${PAGES_HOW[t.pagesSource] || ''}">≈${fmtNum(t.pagesLeft)} pages · </span>` : ''}${t.levelUnknown ? '<span class="muted" title="The printer doesn\'t report this level. Non-HP or refilled cartridges often can\'t be read.">Unknown</span>' : t.unknown ? 'OK' : t.pct + '%'}</div>
       <div class="bar${low ? ' low' : ''}"><span style="width:${t.levelUnknown ? 0 : t.unknown ? 100 : t.pct}%;background:${t.barColor || esc(t.color || 'var(--accent)')}"></span></div>
+      ${withBuy ? buyLine(t.buy) : ''}
     </div>`;
   }).join('')}</div>`;
 }
-function tonerSection(p) {
+function tonerSection(p, withBuy = false) {
   if (!p.online) return '';
   if (!(p.toners || []).length) return `<div class="muted" style="font-size:13px">No supply data. Make sure SNMP is enabled on the printer.</div>`;
-  return `<div><div class="mini-label">Supplies</div>${levelRows(p.toners.map(t => ({ ...t, color: t.color === '#1e293b' ? '#344054' : t.color })))}</div>`;
+  return `<div><div class="mini-label">Supplies</div>${levelRows(p.toners.map(t => ({ ...t, color: t.color === '#1e293b' ? '#344054' : t.color })), withBuy)}</div>`;
 }
 function traySection(p) {
   const trays = (p.trays || []).filter(t => !t.unsupported);
@@ -410,7 +414,7 @@ RENDER.supplies = async c => {
   c.innerHTML = (P.length ? `<div class="printer-grid">${P.map(p => `
     <div class="card card-pad">
       <div class="row" style="margin-bottom:14px"><div style="min-width:0;flex:1"><div class="pcard-name">${esc(p.name)}</div><div class="pcard-meta">${esc(p.model || p.ip)}</div></div>${statusPill(p)}</div>
-      ${levelRows(p.toners.map(t => ({ ...t, color: t.color === '#1e293b' ? '#344054' : t.color })))}
+      ${levelRows(p.toners.map(t => ({ ...t, color: t.color === '#1e293b' ? '#344054' : t.color })), true)}
     </div>`).join('')}</div>` : `<div class="card">${emptyState('droplet', 'No supply data', 'Supply levels appear here once a printer is online and answering SNMP.')}</div>`)
     + (offline.length ? `<p class="muted" style="margin-top:16px;font-size:13px">Not shown (offline): ${offline.map(p => esc(p.name)).join(', ')}</p>` : '');
 };
@@ -751,7 +755,7 @@ function detailsDrawer(p, tab = 'info') {
   const panels = {
     info: `<div class="stack">${p.console_msg ? `<div class="callout">${icon('info')}<div><b>Printer display</b><div class="mono" style="margin-top:2px">${esc(p.console_msg)}</div></div></div>` : ''}
       <div class="kv">${kv.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v || '—')}</div></div>`).join('')}</div></div>`,
-    supplies: `<div class="stack">${tonerSection(p) || '<p class="muted">Printer is offline.</p>'}${(p.trays || []).length ? `<div><div class="mini-label">Paper trays</div><div class="levels">${p.trays.map(t => `<div class="level-row"><div class="level-name">${esc(t.name)}</div><div class="level-pct">${t.unsupported ? '<span class="muted">Not reported</span>' : t.pct + '% · ' + esc(t.status)}</div><div class="bar"><span style="width:${t.unsupported ? 0 : t.pct}%;background:var(--text-2)"></span></div></div>`).join('')}</div></div>` : ''}</div>`,
+    supplies: `<div class="stack">${tonerSection(p, true) || '<p class="muted">Printer is offline.</p>'}${(p.trays || []).length ? `<div><div class="mini-label">Paper trays</div><div class="levels">${p.trays.map(t => `<div class="level-row"><div class="level-name">${esc(t.name)}</div><div class="level-pct">${t.unsupported ? '<span class="muted">Not reported</span>' : t.pct + '% · ' + esc(t.status)}</div><div class="bar"><span style="width:${t.unsupported ? 0 : t.pct}%;background:var(--text-2)"></span></div></div>`).join('')}</div></div>` : ''}</div>`,
     alerts: (p.alerts || []).length ? `<div class="stack">${alertsInline(p, 99)}</div>` : emptyState('checkCircle', 'No alerts', '', '', true),
     pages: `<div class="stat-value" style="font-size:34px">${fmtNum(p.pages)}</div><div class="stat-label" style="margin-bottom:18px">Total pages printed</div>${chart}`,
   };

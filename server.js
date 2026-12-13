@@ -416,9 +416,9 @@ function demoData(p) {
     uptime: formatUptime(Math.floor((Date.now() - demo.started) / 1000) + 3*86400), uptimeSec: 3*86400,
     pages, pageHistory: hist, console_msg: busy ? 'Printing' : 'Ready',
     toners: laser
-      ? [ { name:'Black Toner', pct:64, color:'#1e293b', y:3000 }, { name:'Drum Unit', pct:81, color:'#f97316', y:12000 } ].map(demoPagesLeft)
-      : [ { name:'Black Ink', pct:72, color:'#1e293b', y:600 }, { name:'Cyan Ink', pct:55, color:'#0ea5e9', y:400 },
-          { name:'Magenta Ink', pct:38, color:'#d946ef', y:400 }, { name:'Yellow Ink', pct:9, color:'#eab308', y:400 } ].map(demoPagesLeft),
+      ? withParts('HL-L2370DW', [ { name:'Black Toner TN730', pct:64, color:'#1e293b', y:1200 }, { name:'Drum Unit DR730', pct:81, color:'#f97316', y:12000 } ].map(demoPagesLeft))
+      : withParts('OfficeJet Pro 8025', [ { name:'Black Ink', pct:72, color:'#1e293b', y:600 }, { name:'Cyan Ink', pct:55, color:'#0ea5e9', y:400 },
+          { name:'Magenta Ink', pct:38, color:'#d946ef', y:400 }, { name:'Yellow Ink', pct:9, color:'#eab308', y:400 } ].map(demoPagesLeft)),
     trays: laser
       ? [ { name:'Tray 1', capacity:250, level:175, pct:70, unsupported:false, status:'Available' },
           { name:'Manual feed', capacity:-2, level:-2, pct:null, unsupported:true, status:'Available' } ]
@@ -637,6 +637,52 @@ const ratedYield = name => {
   }
   return null;
 };
+// ── Which cartridge or toner to buy ───────────────────────────────────────────
+// Many printers name the part in the supply name ("Black Cartridge HP CF230A"); inkjets
+// often don't ("black ink cartridge HP unknown"), so common models are listed here.
+// US part numbers; [standard, high-yield] where there is one.
+const MODEL_SUPPLIES = [
+  { m:/DeskJet (?:Plus )?(?:27\d\d|41\d\d)|ENVY (?:Pro )?(?:60\d\d|64\d\d)/i, black:['HP 67 Black','HP 67XL Black'], color:['HP 67 Tri-color','HP 67XL Tri-color'] },
+  { m:/DeskJet (?:26\d\d|37\d\d)|ENVY 50\d\d/i, black:['HP 65 Black','HP 65XL Black'], color:['HP 65 Tri-color','HP 65XL Tri-color'] },
+  { m:/OfficeJet Pro 80\d\d/i, black:['HP 912 Black','HP 912XL Black'], cyan:['HP 912 Cyan','HP 912XL Cyan'], magenta:['HP 912 Magenta','HP 912XL Magenta'], yellow:['HP 912 Yellow','HP 912XL Yellow'] },
+  { m:/OfficeJet Pro 90\d\d/i, black:['HP 962 Black','HP 962XL Black'], cyan:['HP 962 Cyan','HP 962XL Cyan'], magenta:['HP 962 Magenta','HP 962XL Magenta'], yellow:['HP 962 Yellow','HP 962XL Yellow'] },
+  { m:/M(?:203|227)\w*/i, black:['HP 30A (CF230A)','HP 30X (CF230X)'], drum:['HP 32A (CF232A)'] },
+  { m:/M(?:102|130)\w*/i, black:['HP 17A (CF217A)'], drum:['HP 19A (CF219A)'] },
+  { m:/M(?:15|28)[aw]\b|M(?:15|28)\b/i, black:['HP 48A (CF248A)'] },
+  { m:/M(?:402|426)\w*/i, black:['HP 26A (CF226A)','HP 26X (CF226X)'] },
+  { m:/M(?:404|428)\w*/i, black:['HP 58A (CF258A)','HP 58X (CF258X)'] },
+  { m:/(?:HL|DCP|MFC)-L2(?:3[5-9]\d|5[0-9]\d|7[1-9]\d)/i, black:['Brother TN730','Brother TN760'], drum:['Brother DR730'] },
+  { m:/(?:HL|DCP|MFC)-L2(?:30\d|3[0-4]\d|38\d|5[0-4]\d|70\d|74\d)/i, black:['Brother TN630','Brother TN660'], drum:['Brother DR630'] },
+];
+// HP code -> its shorter everyday name, from the table above ("CF230A" -> "HP 30A (CF230A)").
+const HP_CODE_NAMES = {};
+for (const e of MODEL_SUPPLIES) for (const k of Object.keys(e)) if (k !== 'm') for (const v of e[k]) { const c = v.match(/\((\w+)\)/); if (c) HP_CODE_NAMES[c[1]] = v; }
+function supplyKind(name, color) {
+  const n = String(name||'').toLowerCase();
+  if (/drum|imaging|photoconductor|opc/.test(n)) return 'drum';
+  if (/tri-?colou?r|colou?r cartridge/.test(n)) return 'color';
+  for (const k of ['cyan','magenta','yellow','black']) if (n.includes(k)) return k;
+  if (/toner/.test(n)) return 'black';
+  return color === '#1e293b' ? 'black' : '';
+}
+// Adds buy: { part, alt, url } to each supply: what to ask for, the bigger version, and a
+// shopping search for it.
+function withParts(model, toners) {
+  const entry = MODEL_SUPPLIES.find(e => e.m.test(String(model||'')));
+  return (toners||[]).map(t => {
+    let part = '', alt = '';
+    const own = plainSupply(t.name).part; // e.g. "HP CF230A" or "TN760"
+    if (own) {
+      const code = own.replace(/^HP\s+/, '');
+      part = HP_CODE_NAMES[code] || (/^(TN|DR|LC)/.test(own) ? 'Brother ' + own : own);
+    }
+    const pick = entry && entry[supplyKind(t.name, t.color)];
+    if (pick) { if (!part) part = pick[0]; if (part === pick[0] && pick[1]) alt = pick[1]; }
+    if (!part) return t;
+    return { ...t, buy: { part, alt, url: 'https://www.google.com/search?tbm=shop&q=' + encodeURIComponent(part.replace(/[()]/g, '')) } };
+  });
+}
+
 // Per printer and supply: where the current cartridge started being watched, and the
 // learned pages per 1%. Kept across restarts; a jump up in level means a new cartridge.
 const SUPPLY_USAGE_FILE = dataPath('supply-usage.json');
@@ -874,7 +920,7 @@ async function getPrinterData(printer) {
 
     return {...printer,online:true,status,model:model.substring(0,60),serial,mac,memKB,
       uptime:formatUptime(uptimeSec),uptimeSec,pages,pageHistory:pageHistory[printer.id]||[],
-      console_msg,toners,trays,alerts,lastChecked:new Date().toISOString()};
+      console_msg,toners:withParts(model, toners),trays,alerts,lastChecked:new Date().toISOString()};
   } catch { return {...printer,online:false,status:'Offline',toners:[],trays:[],alerts:[],pages:null,pageHistory:pageHistory[printer.id]||[]}; }
 }
 
@@ -1735,7 +1781,7 @@ function simpleSupplies(queueName) {
   const sp = (liveCache().data||[]).find(p => sameQueue(p.name, queueName));
   if (!sp || !sp.online) return null;
   return {
-    inks: (sp.toners||[]).map(t => ({ ...plainSupply(t.name), pct: t.pct, color: t.color, pagesLeft: t.pagesLeft || null,
+    inks: (sp.toners||[]).map(t => ({ ...plainSupply(t.name), ...(t.buy ? { part: t.buy.part, alt: t.buy.alt, buyUrl: t.buy.url } : {}), pct: t.pct, color: t.color, pagesLeft: t.pagesLeft || null,
       unknown: !!t.unknown, levelUnknown: !!t.levelUnknown })),
     paper: (sp.trays||[]).filter(t => !t.unsupported && t.pct != null).map(t => ({ name: t.name, pct: t.pct })),
   };

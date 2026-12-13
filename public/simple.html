@@ -141,6 +141,7 @@ svg { width: 1em; height: 1em; stroke: currentColor; fill: none; stroke-width: 2
 .ink .words.bad, .ink .pc.bad { color: var(--bad); font-weight: 700; }
 .ink .buy { grid-column: 1 / -1; font-size: .98rem; color: var(--text-2); }
 .ink .buy b { color: var(--text); }
+.ink .buy a { color: var(--blue); font-weight: 700; white-space: nowrap; }
 .minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 10px; }
 .mini { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .mini .pc { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -597,7 +598,7 @@ function inkRow(i, big) {
   return `<div class="ink"><div class="nm"><span class="sw" style="background:${esc(i.color || '#777')}"></span><span>${esc(i.name)}</span></div>
     <div class="pc${low ? ' bad' : ''}">${pct}</div>
     <div class="bar"><span style="width:${i.levelUnknown ? 0 : i.unknown ? 100 : i.pct}%;background:${esc(i.color || '#777')}"></span></div>
-    ${big ? `<div class="words ${w.tone}">${esc(w.text)}</div>${i.part && (low || big) ? `<div class="buy">To buy a new one, ask for <b>${esc(i.part)}</b></div>` : ''}` : ''}</div>`;
+    ${big ? `<div class="words ${w.tone}">${esc(w.text)}</div>${i.part ? `<div class="buy">Uses <b>${esc(i.part)}</b>${i.alt ? `, or <b>${esc(i.alt)}</b> for more pages` : ''}.${i.buyUrl ? ` <a href="${esc(i.buyUrl)}" target="_blank" rel="noopener noreferrer">Find it online</a>` : ''}</div>` : ''}` : ''}</div>`;
 }
 const jobState = j => j.status === 'printing' ? 'Printing now' : 'Waiting its turn';
 function renderResume() {
