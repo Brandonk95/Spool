@@ -201,6 +201,7 @@ function currentRoute() {
 }
 function go(view, params) { location.hash = '#/' + view + (params ? '?' + new URLSearchParams(params) : ''); }
 function setHeader(view, actions = '') {
+  if (view !== S.view) return; // a page that finished loading after you moved on
   const v = VIEWS[view];
   $('#page-title').textContent = v.title;
   $('#page-sub').textContent = v.sub;
@@ -218,11 +219,17 @@ async function route() {
   closeSidebar();
   window.scrollTo(0, 0);
   setHeader(view);
-  const c = $('#content');
+  // Each visit draws into its own box. A slow page (e.g. Scans looking for scanners) that
+  // finishes after you've moved on then draws into a box that is no longer on screen,
+  // instead of over the page you're now on.
+  const c = document.createElement('div');
   c.innerHTML = `<div class="loading"><span class="spinner"></span> Loading…</div>`;
+  $('#content').replaceChildren(c);
   try { await RENDER[view](c, params); }
-  catch (e) { c.innerHTML = emptyState('alertCircle', 'Something went wrong', esc(e.message)); }
+  catch (e) { if (c.isConnected) c.innerHTML = emptyState('alertCircle', 'Something went wrong', esc(e.message)); }
 }
+// Page timers stop at the next visit; one started by a page that is already gone never runs.
+function addTimer(c, id) { if (c.isConnected) S.timers.push(id); else clearInterval(id); }
 
 function emptyState(ic, title, text = '', action = '', compact = false) {
   return `<div class="empty${compact ? ' compact' : ''}"><div class="empty-icon">${icon(ic)}</div><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${action}</div>`;
@@ -336,7 +343,7 @@ RENDER.overview = async c => {
         <p class="muted" style="font-size:12.5px;margin-top:16px">Updated ${timeAgo(S.updatedAt)} · refreshes automatically every minute</p>`;
   };
   draw();
-  S.timers.push(setInterval(async () => { try { await loadPrinters(); draw(); } catch {} }, 60000));
+  addTimer(c, setInterval(async () => { try { await loadPrinters(); draw(); } catch {} }, 60000));
 };
 
 RENDER.alerts = async c => {
@@ -557,7 +564,7 @@ RENDER.jobs = async c => {
     return jobs.length;
   };
   const active = await draw();
-  S.timers.push(setInterval(() => draw().catch(() => {}), active ? 4000 : 15000));
+  addTimer(c, setInterval(() => draw().catch(() => {}), active ? 4000 : 15000));
 };
 
 // Discover ---------------------------------------------------------------------
@@ -826,7 +833,7 @@ function loginLinkModal(username) {
             } catch (err) { toast(err.message, 'bad'); }
           });
         });
-        if (S.view === 'users') RENDER.users($('#content')).catch(() => {});
+        if (S.view === 'users') RENDER.users($('#content').firstElementChild).catch(() => {});
       } catch (err) { toast(err.message, 'bad'); }
     });
   });
