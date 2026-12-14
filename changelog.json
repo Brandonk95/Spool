@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-13-duplex-fix",
+    "date": "2026-12-13",
+    "items": [
+      "One-sided now really prints on one side, even on printers set to two-sided by default.",
+      "Several copies of a two-sided document with an odd number of pages no longer run into each other: each copy starts on a fresh sheet."
+    ]
+  },
+  {
     "id": "2026-12-13-email-alerts",
     "date": "2026-12-13",
     "items": [

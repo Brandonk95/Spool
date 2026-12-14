@@ -1195,8 +1195,8 @@ function normalizePageRanges(raw) {
 // ── Copies ────────────────────────────────────────────────────────────────────
 // Some printers (seen with HP inkjets over IPP) print one copy whatever copies says. For a
 // PDF, Spool repeats the pages itself (chosen pages only, copies kept together) and sends
-// one job. Two-sided with an odd page count is left to the printer, so a copy never starts
-// on the back of the one before it.
+// one job. Two-sided with an odd page count gets a blank back after each copy, so a copy
+// never starts on the back of the one before it.
 const runOut = (cmd, args) => new Promise((ok, bad) => execFile(cmd, args, { timeout:60000, maxBuffer:1<<20 }, (e, out, err) => e ? bad(new Error(err || e.message)) : ok(String(out))));
 async function repeatPdfPages(file, copies, pageRanges, duplex) {
   if (copies <= 1 && !pageRanges) return null;
@@ -1210,12 +1210,19 @@ async function repeatPdfPages(file, copies, pageRanges, duplex) {
     for (let p = a; p <= Math.min(b || a, total); p++) pages.push(p);
   } else for (let p = 1; p <= total; p++) pages.push(p);
   if (!pages.length) throw new Error('Those pages are not in this document (it has ' + total + ')');
-  if (copies > 1 && duplex && duplex !== 'none' && pages.length % 2) return null;
+  const pad = copies > 1 && duplex && duplex !== 'none' && pages.length % 2;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spool-copies-'));
   let src = [file];
   if (pageRanges) {
     await runOut('pdfseparate', [file, path.join(dir, 'p-%d.pdf')]);
     src = pages.map(p => path.join(dir, 'p-' + p + '.pdf'));
+  }
+  if (pad) {
+    const last = pages[pages.length - 1];
+    const m = (await runOut('pdfinfo', ['-f', String(last), '-l', String(last), file])).match(/size:\s+([\d.]+) x ([\d.]+)/);
+    const blank = path.join(dir, 'blank.pdf');
+    fs.writeFileSync(blank, blankPdf(m ? +m[1] : 612, m ? +m[2] : 792));
+    src = [...src, blank];
   }
   const parts = [];
   for (let i = 0; i < copies; i++) parts.push(...src);
@@ -1223,6 +1230,17 @@ async function repeatPdfPages(file, copies, pageRanges, duplex) {
   if (parts.length === 1) fs.copyFileSync(parts[0], out);
   else await runOut('pdfunite', [...parts, out]);
   return { path: out, dir };
+}
+
+// A one-page PDF with nothing on it, w × h points.
+function blankPdf(w, h) {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + w + ' ' + h + '] /Resources << >> >>'];
+  let out = '%PDF-1.4\n'; const at = [];
+  objs.forEach((o, i) => { at.push(out.length); out += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+  const x = out.length;
+  out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + at.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('');
+  return out + 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + x + '\n%%EOF\n';
 }
 
 // ── What a printer can do (two-sided, color, quality) ─────────────────────────
@@ -1266,8 +1284,12 @@ function printFile(filePath, printerName, copies, duplex, colorMode, title, page
     if (isDemoName(printerName)) return resolve(demoPrint(printerName, n, filePath));
     const args=['-d', printerName, '-n', String(n)];
     if (title) args.push('-t', String(title).slice(0,120));
+    // Always say which: some printers default to two-sided, so "one-sided" must be asked for.
     if (duplex==='long') args.push('-o','sides=two-sided-long-edge');
     else if (duplex==='short') args.push('-o','sides=two-sided-short-edge');
+    else args.push('-o','sides=one-sided');
+    // Keep each copy's pages together (1,2,3 1,2,3), never 1,1 2,2 3,3.
+    if (n > 1) args.push('-o','collate=true');
     if (colorMode==='color') args.push('-o','print-color-mode=color');
     else if (colorMode==='mono') args.push('-o','print-color-mode=monochrome');
     if (pageRanges) args.push('-o', 'page-ranges='+pageRanges);
