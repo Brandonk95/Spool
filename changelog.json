@@ -1,5 +1,12 @@
 [
   {
+    "id": "2026-12-14-test-email",
+    "date": "2026-12-14",
+    "items": [
+      "The test email in Settings → Email now shows an example of every alert Spool can send (low ink, out of paper, jams and errors, offline, back online), using your own printer and cartridge."
+    ]
+  },
+  {
     "id": "2026-12-13-duplex-paper",
     "date": "2026-12-13",
     "items": [

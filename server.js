@@ -518,6 +518,19 @@ const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const cleanEmails = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(/[\s,;]+/)).map(x => String(x).trim().toLowerCase()).filter(x => EMAIL_RE.test(x)))].slice(0, 10);
 const EMAIL_KINDS = { toner:true, tray:true, jams:true, offline:false }; // defaults for a printer's email alerts
 const cleanEmailAlerts = v => Object.fromEntries(Object.keys(EMAIL_KINDS).map(k => [k, v && typeof v[k] === 'boolean' ? v[k] : EMAIL_KINDS[k]]));
+// The words of each alert email, as [subject, body]. Shared by real alerts and the test email.
+const MAIL = {
+  toner: (p, tn) => {
+    const left = tn.pagesLeft ? ` (about ${tn.pagesLeft.toLocaleString('en-US')} pages left)` : '';
+    const what = plainSupply(tn.name).name;
+    const buy = tn.buy ? `\n\nTo buy: ${tn.buy.part}${tn.buy.alt ? ` (or ${tn.buy.alt} for more pages)` : ''}\n${tn.buy.url}` : '';
+    return [`${p.name}: ${what.toLowerCase()} is low (${tn.pct}%)`, `${what} in ${p.name} is at ${tn.pct}%${left}. Time to get a new one.${buy}`];
+  },
+  tray: (p, tr) => [`${p.name} is out of paper`, `${tr.name} in ${p.name} is empty. Put more paper in to keep printing.`],
+  jams: (p, a) => [`${p.name}: ${a.desc}`, `${p.name} reports: ${a.desc} (${String(a.severity || '').toLowerCase()}).`],
+  offline: p => [`${p.name} is offline`, `Spool can't reach ${p.name} (${p.ip}). It may be turned off, asleep for a long time, or disconnected from Wi-Fi.`],
+  online: p => [`${p.name} is back online`, `${p.name} is reachable again.`],
+};
 const mailFooter = p => `\n\n- Spool\nYou get these emails because your address is set for ${p.name} in Spool. Ask whoever runs Spool to change it.`;
 
 function shouldSend(key) {
@@ -541,7 +554,7 @@ async function checkAlerts(newP, oldP) {
   const by = kind => ({ tg: tg && t[TG[kind]] !== false, mail: mailTo.length > 0 && ea[kind] });
   const on = kind => { const w = by(kind); return w.tg || w.mail; };
   if (!['offline', 'toner', 'tray', 'jams'].some(on)) return;
-  const send = async (kind, tgText, subject, body) => {
+  const send = async (kind, tgText, [subject, body]) => {
     const w = by(kind);
     if (w.tg) await sendTelegram(tgText);
     if (w.mail) await sendEmail(mailTo, subject, body + mailFooter(newP));
@@ -565,8 +578,7 @@ async function checkAlerts(newP, oldP) {
           // Ping also fails → printer is genuinely offline
           offlineAlertSent[newP.id] = true;
           saveAlertState();
-          await send('offline', `🔴 ${tag} went OFFLINE`, `${newP.name} is offline`,
-            `Spool can't reach ${newP.name} (${newP.ip}). It may be turned off, asleep for a long time, or disconnected from Wi-Fi.`);
+          await send('offline', `🔴 ${tag} went OFFLINE`, MAIL.offline(newP));
         } else {
           // Ping succeeded → SNMP is flaky but printer is reachable, reset silently
           offlineStreak[newP.id] = 0;
@@ -580,7 +592,7 @@ async function checkAlerts(newP, oldP) {
         offlineAlertSent[newP.id] = false;
         offlineStreak[newP.id] = 0;
         saveAlertState();
-        await send('offline', `🟢 ${tag} is back ONLINE`, `${newP.name} is back online`, `${newP.name} is reachable again.`);
+        await send('offline', `🟢 ${tag} is back ONLINE`, MAIL.online(newP));
       } else {
         offlineStreak[newP.id] = 0;
       }
@@ -603,11 +615,7 @@ async function checkAlerts(newP, oldP) {
           permanentAlerted.add(key);
           saveAlertState();
           const left = tn.pagesLeft ? ` (about ${tn.pagesLeft.toLocaleString('en-US')} pages left)` : '';
-          const what = plainSupply(tn.name).name;
-          const buy = tn.buy ? `\n\nTo buy: ${tn.buy.part}${tn.buy.alt ? ` (or ${tn.buy.alt} for more pages)` : ''}\n${tn.buy.url}` : '';
-          await send('toner', `🟡 ${tag} — <b>${esc(tn.name)}</b> low: ${tn.pct}%${left}`,
-            `${newP.name}: ${what.toLowerCase()} is low (${tn.pct}%)`,
-            `${what} in ${newP.name} is at ${tn.pct}%${left}. Time to get a new one.${buy}`);
+          await send('toner', `🟡 ${tag} — <b>${esc(tn.name)}</b> low: ${tn.pct}%${left}`, MAIL.toner(newP, tn));
         }
         // flag already set → cartridge still low, stay silent
       } else {
@@ -636,8 +644,7 @@ async function checkAlerts(newP, oldP) {
         if (!permanentAlerted.has(key)) {
           permanentAlerted.add(key);
           saveAlertState();
-          await send('tray', `📄 ${tag} — <b>${esc(tr.name)}</b> is empty`, `${newP.name} is out of paper`,
-            `${tr.name} in ${newP.name} is empty. Put more paper in to keep printing.`);
+          await send('tray', `📄 ${tag} — <b>${esc(tr.name)}</b> is empty`, MAIL.tray(newP, tr));
         }
       } else {
         if (permanentAlerted.delete(key)) saveAlertState();
@@ -651,8 +658,7 @@ async function checkAlerts(newP, oldP) {
     for (const a of newP.alerts) {
       if (!oldDescs.has(a.desc)) {
         const key = `${newP.id}:alert:${a.desc}`;
-        if (shouldSend(key)) await send('jams', `⚠️ ${tag} — ${esc(a.severity)}: ${esc(a.desc)}`, `${newP.name}: ${a.desc}`,
-          `${newP.name} reports: ${a.desc} (${String(a.severity || '').toLowerCase()}).`);
+        if (shouldSend(key)) await send('jams', `⚠️ ${tag} — ${esc(a.severity)}: ${esc(a.desc)}`, MAIL.jams(newP, a));
       }
     }
   }
@@ -1845,10 +1851,33 @@ app.post('/api/settings/test-telegram', async (req,res) => {
   if (r && r.ok) res.json({ok:true});
   else res.status(400).json({ok:false, error:(r&&(r.description||r.error))||'Failed to send'});
 });
+// The test email: one example of each alert Spool can email, using a real printer and
+// cartridge where there is one, so it shows what would really arrive.
+function sampleAlertsEmail() {
+  const live = (liveCache().data || []).filter(p => p && p.name);
+  const p = live.find(x => (x.toners || []).some(t => t.buy)) || live[0] || { name:'Office Printer', ip:'192.168.1.50' };
+  const tn0 = (p.toners || []).find(t => t.buy) || (p.toners || [])[0];
+  const tn = { name: tn0 ? tn0.name : 'Black ink', pct: 12, pagesLeft: 40, buy: tn0 ? tn0.buy : null };
+  const tr = { name: ((p.trays || []).find(t => !t.unsupported) || {}).name || 'Tray 1' };
+  const a = { desc: 'Paper jam', severity: 'Warning' };
+  const parts = [
+    ['Low ink or toner', 'Once per cartridge, when it drops below the low level set in Settings.', MAIL.toner(p, tn)],
+    ['Out of paper', 'Once per tray, when it runs empty.', MAIL.tray(p, tr)],
+    ['Jams, open doors and errors', 'When the printer reports a new problem. Examples: paper jam, door open, cartridge missing.', MAIL.jams(p, a)],
+    ['Printer offline', "When Spool can't reach the printer for a few minutes in a row.", MAIL.offline(p)],
+    ['Back online', 'After an offline email, once the printer is reachable again.', MAIL.online(p)],
+  ];
+  const line = '-'.repeat(40);
+  return 'Email from Spool is working.\n\n'
+    + 'Below is an example of each alert Spool can email. These are only examples: nothing is wrong with ' + p.name + '.\n'
+    + 'Each printer chooses who gets its alerts, and which ones, in Edit printer → Email alerts to.\n\n'
+    + parts.map(([title, when, [subj, body]], i) => `${line}\n${i + 1}. ${title}\n${when}\n${line}\nSubject: ${subj}\n\n${body}`).join('\n\n\n')
+    + '\n\n\n' + line + '\nEvery alert ends with:' + mailFooter(p).replace(/^\n+/, '\n');
+}
 app.post('/api/settings/test-email', async (req,res) => {
   const to = cleanEmails(req.body.to);
   if (!to.length) return res.status(400).json({ ok:false, error:'Enter an email address to send the test to' });
-  const r = await sendEmail(to, 'Spool test email', 'Email from Spool is working. Printer alerts will arrive like this.');
+  const r = await sendEmail(to, 'Spool test email: examples of every alert', sampleAlertsEmail());
   if (r.ok) res.json({ ok:true }); else res.status(400).json(r);
 });
 
