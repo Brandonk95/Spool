@@ -1,5 +1,12 @@
 [
   {
+    "id": "2026-12-13-duplex-paper",
+    "date": "2026-12-13",
+    "items": [
+      "Two-sided printing now works on printers like the HP LaserJet M227, which quietly printed one-sided unless the job also said what paper size to use."
+    ]
+  },
+  {
     "id": "2026-12-13-duplex-fix",
     "date": "2026-12-13",
     "items": [

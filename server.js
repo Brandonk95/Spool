@@ -1253,10 +1253,14 @@ const DEMO_CAPS = {
 const ALL_CAPS = { duplex:true, color:true, quality:['draft','normal','high'], known:false };
 const capsCache = new Map();
 function parsePrinterCaps(out) {
-  const opts = {};
+  const opts = {}, defaults = {};
   for (const line of String(out||'').split('\n')) {
     const m = line.match(/^([^/:]+)(?:\/[^:]*)?:\s*(.*)$/);
-    if (m) opts[m[1].trim()] = m[2].split(/\s+/).filter(Boolean).map(v => v.replace(/^\*/, ''));
+    if (!m) continue;
+    const vals = m[2].split(/\s+/).filter(Boolean);
+    opts[m[1].trim()] = vals.map(v => v.replace(/^\*/, ''));
+    const d = vals.find(v => v.startsWith('*'));
+    if (d) defaults[m[1].trim()] = d.slice(1);
   }
   const duplexOpt = opts.Duplex || opts.sides || null;
   const duplex = duplexOpt ? duplexOpt.some(v => /DuplexNoTumble|DuplexTumble|two-sided/i.test(v)) : false;
@@ -1264,13 +1268,17 @@ function parsePrinterCaps(out) {
   const color = colorOpt ? colorOpt.some(v => !/^(Gray|Grey|Mono|Monochrome|KGray|FastGray|DeviceGray|Black|monochrome)$/i.test(v)) : true;
   const qOpt = opts.cupsPrintQuality || opts['print-quality'] || null;
   const quality = qOpt ? ['draft','normal','high'].filter(q => qOpt.some(v => v.toLowerCase() === q || ({draft:'3',normal:'4',high:'5'})[q] === v)) : [];
-  return { duplex, color, quality, known:true };
+  // The paper size the queue uses by default. Sent with two-sided jobs: some printers (HP
+  // LaserJet M227) quietly print one-sided when a two-sided job doesn't name its paper size.
+  const paper = defaults.PageSize || defaults.media || '';
+  return { duplex, color, quality, paper, known:true };
 }
 function printerCaps(name) {
   const demo = DEMO_CAPS[String(name||'').toLowerCase()];
   if (demo && isDemoName(name)) return Promise.resolve({ ...demo, known:true });
   const key = queueKey(name), hit = capsCache.get(key);
-  if (hit && Date.now() - hit.at < 10*60*1000) return Promise.resolve(hit.caps);
+  // A failed read is only kept briefly: right after a queue is added its driver may not be ready yet.
+  if (hit && Date.now() - hit.at < (hit.caps.known ? 10*60*1000 : 30*1000)) return Promise.resolve(hit.caps);
   return new Promise(resolve => execFile('lpoptions', ['-p', name, '-l'], { timeout:8000 }, (err, out) => {
     const caps = err || !String(out||'').trim() ? ALL_CAPS : parsePrinterCaps(out);
     capsCache.set(key, { at: Date.now(), caps });
@@ -1278,7 +1286,7 @@ function printerCaps(name) {
   }));
 }
 
-function printFile(filePath, printerName, copies, duplex, colorMode, title, pageRanges, quality, exactSize) {
+function printFile(filePath, printerName, copies, duplex, colorMode, title, pageRanges, quality, exactSize, paper) {
   return new Promise((resolve,reject) => {
     const n = Math.min(99, Math.max(1, parseInt(copies,10) || 1));
     if (isDemoName(printerName)) return resolve(demoPrint(printerName, n, filePath));
@@ -1288,6 +1296,7 @@ function printFile(filePath, printerName, copies, duplex, colorMode, title, page
     if (duplex==='long') args.push('-o','sides=two-sided-long-edge');
     else if (duplex==='short') args.push('-o','sides=two-sided-short-edge');
     else args.push('-o','sides=one-sided');
+    if (duplex && duplex !== 'none' && paper && /^[\w.-]+$/.test(paper)) args.push('-o','media='+paper);
     // Keep each copy's pages together (1,2,3 1,2,3), never 1,1 2,2 3,3.
     if (n > 1) args.push('-o','collate=true');
     if (colorMode==='color') args.push('-o','print-color-mode=color');
@@ -1745,7 +1754,7 @@ app.post('/api/print', upload.single('file'), async (req,res) => {
       } catch (e) { if (/not in this document/.test(e.message)) throw e; /* otherwise let CUPS do it */ }
     }
     const exact = req.body.exactSize === '1';
-    const result = await printFile(toPrint, printer, n, duplex||'none', color||'', req.file.originalname, ranges, quality, exact);
+    const result = await printFile(toPrint, printer, n, duplex||'none', color||'', req.file.originalname, ranges, quality, exact, caps.paper);
     if (result.jobId) rememberJobOwner(result.jobId, req.user.username, req.file.originalname);
     res.json({ok:true,...result});
   } catch(e) {
