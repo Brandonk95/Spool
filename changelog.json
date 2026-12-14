@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-14-phone-scroll",
+    "date": "2026-12-14",
+    "items": [
+      "On phones, windows like Edit printer and printer details now scroll, so you can reach every setting and the Save button.",
+      "The phone status and navigation bars now match the page (dark or light) instead of purple."
+    ]
+  },
+  {
     "id": "2026-12-14-test-email",
     "date": "2026-12-14",
     "items": [

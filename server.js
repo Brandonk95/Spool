@@ -2213,7 +2213,7 @@ app.post('/api/printers/:id/clean', async (req, res) => {
 app.get('/manifest.json', (_req,res) => {
   res.json({
     name:'Spool', short_name:'Spool', start_url:'/',
-    display:'standalone', background_color:'#f6f7f9', theme_color:'#4f46e5',
+    display:'standalone', background_color:'#0b0d12', theme_color:'#0b0d12',
     description:'Print, scan and keep an eye on your printers',
     icons:[
       {src:'/assets/icon-192.png', sizes:'192x192', type:'image/png', purpose:'any'},

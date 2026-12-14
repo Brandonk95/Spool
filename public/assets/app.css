@@ -312,17 +312,22 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 
 /* ── Modal / drawer ─────────────────────────────────────────────────────── */
 .overlay { position: fixed; inset: 0; z-index: 100; background: rgba(16,24,40,.5); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 20px; animation: fade .15s ease-out; }
-.modal { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-lg); width: 100%; max-width: 480px; max-height: calc(100vh - 40px); display: flex; flex-direction: column; animation: pop .18s cubic-bezier(.2,.8,.2,1); }
+.modal { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-lg); width: 100%; max-width: 480px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; animation: pop .18s cubic-bezier(.2,.8,.2,1); }
 .modal.wide { max-width: 620px; }
 .modal-head { padding: 20px 22px 4px; display: flex; align-items: flex-start; gap: 12px; }
 .modal-head h2 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 .modal-head p { color: var(--muted); font-size: 13.5px; margin-top: 3px; }
-.modal-body { padding: 16px 22px; overflow-y: auto; }
+/* min-height: 0 lets the body shrink inside the dialog and scroll, instead of running off a phone screen. */
+.modal-body { padding: 16px 22px; overflow-y: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.modal-head, .modal-foot, .tabs { flex-shrink: 0; }
+.m-slot { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .modal-foot { padding: 14px 22px 20px; display: flex; justify-content: flex-end; gap: 8px; }
 .drawer-overlay { justify-content: flex-end; padding: 0; }
-.drawer { background: var(--surface); width: 100%; max-width: 520px; height: 100%; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; animation: slide .22s cubic-bezier(.2,.8,.2,1); }
+.drawer { background: var(--surface); width: 100%; max-width: 520px; height: 100%; height: 100dvh; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; animation: slide .22s cubic-bezier(.2,.8,.2,1); }
 .drawer .modal-head { padding: 20px 22px 14px; border-bottom: 1px solid var(--border); }
-.tabs { display: flex; gap: 4px; padding: 0 22px; border-bottom: 1px solid var(--border); }
+.tabs { display: flex; gap: 4px; padding: 0 22px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { flex-shrink: 0; white-space: nowrap; }
 .tabs button { border: 0; background: none; padding: 12px 10px; font: 600 13.5px var(--font); color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.on { color: var(--accent-text); border-bottom-color: var(--accent); }
 .kv { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }

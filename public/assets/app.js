@@ -739,6 +739,7 @@ RENDER.settings = async c => {
 // ── Modals: printer, details, users ─────────────────────────────────────────
 // One box per supply for the cartridge to buy. Empty means "let Spool work it out", and the
 // box shows what that is.
+const PART_EXAMPLE = { black: 'HP 67XL Black', color: 'HP 67XL Tri-color', cyan: 'HP 206X Cyan', magenta: 'HP 206X Magenta', yellow: 'HP 206X Yellow', drum: 'HP 32A Drum' };
 const KIND_LABELS = { black: 'Black', color: 'Color (tri-color)', cyan: 'Cyan', magenta: 'Magenta', yellow: 'Yellow', drum: 'Drum' };
 function cartridgeRows(p) {
   const saved = p.parts || {}, rows = new Map();
@@ -752,7 +753,7 @@ function cartridgeRows(p) {
   return `<div class="field"><label>Cartridges to buy <span class="muted" style="font-weight:400">(optional)</span></label>
     <div class="hint" style="margin:-2px 0 8px">Leave a box empty to use what Spool finds. Type your own, e.g. a brand you prefer; it shows on the Supplies page and in simple mode.</div>
     <div class="parts-grid">${[...rows].map(([k, r]) => `<label class="part-row"><span>${esc(r.label)}</span>
-      <input class="input" data-part="${esc(k)}" value="${esc(saved[k] || '')}" placeholder="${esc(r.auto || 'e.g. HP 67XL Black')}" maxlength="80"/></label>`).join('')}</div></div>`;
+      <input class="input" data-part="${esc(k)}" value="${esc(saved[k] || '')}" placeholder="${esc(r.auto || 'e.g. ' + (PART_EXAMPLE[k] || 'HP 67XL Black'))}" maxlength="80"/></label>`).join('')}</div></div>`;
 }
 // Email alerts for one printer: who gets them and which ones.
 const EMAIL_KINDS = [['toner', 'Low ink or toner', true], ['tray', 'Out of paper', true], ['jams', 'Jams, open doors and errors', true], ['offline', 'Printer offline', false]];
@@ -1228,7 +1229,7 @@ document.addEventListener('click', e => {
 
 // ── Shell ─────────────────────────────────────────────────────────────────────
 function closeSidebar() { $('#sidebar').classList.remove('open'); $('#scrim').classList.remove('open'); }
-function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.setItem('pd-theme', t); $('#theme-btn').innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); }
+function setTheme(t) { document.documentElement.dataset.theme = t; const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = t === 'dark' ? '#0b0d12' : '#f6f7f9'; localStorage.setItem('pd-theme', t); $('#theme-btn').innerHTML = icon(t === 'dark' ? 'sun' : 'moon'); }
 
 // ── Simple mode or dashboard (admins on phones) ────────────────────────────────
 const isPhone = () => matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 1024px)').matches;

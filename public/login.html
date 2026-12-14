@@ -6,7 +6,9 @@
 <title>Sign in · Spool</title>
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml"/>
 <link rel="stylesheet" href="/assets/app.css"/>
-<script>document.documentElement.dataset.theme = localStorage.getItem('pd-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+<meta name="theme-color" content="#f6f7f9"/>
+<script>document.documentElement.dataset.theme = localStorage.getItem('pd-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+document.querySelector('meta[name=theme-color]').content = document.documentElement.dataset.theme === 'dark' ? '#0b0d12' : '#f6f7f9';</script>
 </head>
 <body>
 <main class="auth">
