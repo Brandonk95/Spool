@@ -531,7 +531,7 @@ const MAIL = {
   offline: p => [`${p.name} is offline`, `Spool can't reach ${p.name} (${p.ip}). It may be turned off, asleep for a long time, or disconnected from Wi-Fi.`],
   online: p => [`${p.name} is back online`, `${p.name} is reachable again.`],
 };
-const mailFooter = p => `\n\n- Spool\nYou get these emails because your address is set for ${p.name} in Spool. Ask whoever runs Spool to change it.`;
+const mailFooter = p => `\n\n- Spool alerts for ${p.name}`;
 
 function shouldSend(key) {
   const cd = (SETTINGS.telegram.cooldownMinutes||240)*60*1000;

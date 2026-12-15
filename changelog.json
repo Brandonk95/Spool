@@ -1,5 +1,12 @@
 [
   {
+    "id": "2026-12-15-short-footer",
+    "date": "2026-12-15",
+    "items": [
+      "Alert emails end with a shorter line: \"Spool alerts for\" and the printer name."
+    ]
+  },
+  {
     "id": "2026-12-14-phone-scroll",
     "date": "2026-12-14",
     "items": [
